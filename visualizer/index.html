@@ -1,0 +1,859 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Phosphor Drift</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unica+One&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: one full-bleed WebGL screen; a thin control strip floats top-left and fades when idle. */
+:root {
+  --void: #05040a;
+  --ink: #e9e4ff;
+  --dim: #8e86b3;
+  --glass: rgba(14, 11, 28, 0.62);
+  --edge: rgba(190, 170, 255, 0.22);
+  --hot: #ff4fd8;
+  --cool: #3cf2ff;
+  --display: "Unica One", "Arial Narrow", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: dark;
+}
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; background: var(--void); color: var(--ink); overflow: hidden; }
+body { font: 13px/1.4 var(--mono); }
+canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: none; }
+body.ui-on canvas#gl { cursor: default; }
+
+.hud {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: max(16px, env(safe-area-inset-left, 0px));
+  right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  pointer-events: none;
+  opacity: 0; transition: opacity .4s ease;
+}
+body.ui-on .hud { opacity: 1; }
+body.ui-on .hud > * { pointer-events: auto; }
+.brand { font: 22px/1 var(--display); letter-spacing: .12em; text-transform: uppercase; margin-right: 6px;
+  background: linear-gradient(90deg, var(--hot), var(--cool)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hud button, .hud label.btn {
+  font: 600 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--ink); background: var(--glass); border: 1px solid var(--edge);
+  padding: 8px 10px; border-radius: 3px; cursor: pointer; backdrop-filter: blur(6px);
+}
+.hud button:hover, .hud label.btn:hover { border-color: var(--cool); }
+.hud button[aria-pressed="true"] { border-color: var(--hot); color: #fff; box-shadow: inset 0 0 0 1px var(--hot); }
+.hud button:focus-visible, .hud label.btn:focus-within, .start button:focus-visible { outline: 2px solid var(--cool); outline-offset: 2px; }
+.hud input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.meter { display: flex; gap: 3px; align-items: flex-end; height: 26px; padding: 0 4px; }
+.meter i { width: 5px; background: var(--cool); border-radius: 1px; height: 2px; transition: height .05s linear; }
+.meter i:nth-child(1) { background: var(--hot); }
+.meter i:nth-child(2) { background: #b98bff; }
+
+.toast {
+  position: fixed; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  font: 26px/1 var(--display); letter-spacing: .2em; text-transform: uppercase; color: var(--ink);
+  text-shadow: 0 0 18px rgba(255, 79, 216, .7); opacity: 0; transition: opacity .6s ease; pointer-events: none;
+  white-space: nowrap; max-width: calc(100% - 32px); overflow: hidden; text-overflow: ellipsis;
+}
+.toast.show { opacity: .95; }
+.keys { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  color: var(--dim); font-size: 11px; opacity: 0; transition: opacity .4s; pointer-events: none; text-align: right; }
+body.ui-on .keys { opacity: 1; }
+.keys kbd { font: inherit; color: var(--ink); border: 1px solid var(--edge); padding: 1px 4px; border-radius: 2px; }
+
+.start {
+  position: fixed; inset: 0; display: grid; place-items: center;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  background: radial-gradient(ellipse at 50% 40%, rgba(60, 20, 90, .55), rgba(5, 4, 10, .92) 70%);
+}
+.start .card { max-width: 30rem; display: grid; gap: 18px; text-align: left; }
+.start h1 { margin: 0; font: clamp(44px, 11vw, 84px)/.9 var(--display); letter-spacing: .06em; text-transform: uppercase;
+  background: linear-gradient(100deg, var(--hot), #b98bff 45%, var(--cool)); -webkit-background-clip: text; background-clip: text; color: transparent; text-wrap: balance; }
+.start p { margin: 0; color: var(--dim); max-width: 60ch; }
+.start .row { display: flex; flex-wrap: wrap; gap: 10px; }
+.start button, .start label.btn {
+  font: 600 12px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink);
+  background: rgba(20, 14, 40, .8); border: 1px solid var(--edge); padding: 13px 16px; border-radius: 3px; cursor: pointer;
+}
+.start button.primary { border-color: var(--hot); box-shadow: 0 0 24px rgba(255, 79, 216, .35); }
+.start input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.start .warn { font-size: 11px; color: var(--dim); border-left: 2px solid var(--hot); padding-left: 10px; }
+.err { color: #ff8a9a; font-size: 12px; min-height: 1em; }
+.drop { position: fixed; inset: 12px; border: 2px dashed var(--cool); border-radius: 8px; display: grid; place-items: center;
+  font: 28px var(--display); letter-spacing: .2em; color: var(--cool); background: rgba(5, 4, 10, .6); pointer-events: none; }
+</style>
+</head>
+<body class="ui-on">
+<canvas id="gl"></canvas>
+
+<div class="hud" id="hud">
+  <span class="brand">Phosphor Drift</span>
+  <button id="bDemo" type="button" aria-pressed="false">Demo beat</button>
+  <button id="bMic" type="button" aria-pressed="false">Mic</button>
+  <label class="btn" for="fileHud">Load track<input id="fileHud" type="file" accept="audio/*"></label>
+  <button id="bNext" type="button">Next preset</button>
+  <button id="bAuto" type="button" aria-pressed="true">Auto-cycle</button>
+  <button id="bCalm" type="button" aria-pressed="false">Calm mode</button>
+  <button id="bFull" type="button">Fullscreen</button>
+  <div class="meter" aria-hidden="true"><i></i><i></i><i></i></div>
+</div>
+
+<div class="keys"><kbd>Space</kbd> next &nbsp;<kbd>B</kbd> previous &nbsp;<kbd>A</kbd> auto &nbsp;<kbd>C</kbd> calm &nbsp;<kbd>F</kbd> fullscreen &nbsp;<kbd>H</kbd> hide controls</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="drop" id="drop" hidden>Drop to play</div>
+
+<div class="start" id="start">
+  <div class="card">
+    <h1>Phosphor Drift</h1>
+    <p>A feedback-loop music visualizer. Every frame is the last frame, zoomed, twisted and recoloured, with fresh waveforms burned on top.</p>
+    <div class="row">
+      <button id="sDemo" class="primary" type="button">Play demo beat</button>
+      <button id="sMic" type="button">Use microphone</button>
+      <label class="btn" for="fileStart">Load a track<input id="fileStart" type="file" accept="audio/*"></label>
+    </div>
+    <p class="err" id="err"></p>
+    <p class="warn">Contains fast-moving colour and beat-synced flashes. Calm mode slows everything down and removes flashes; it is on by default if your system asks for reduced motion.</p>
+  </div>
+</div>
+
+<script>
+(() => {
+"use strict";
+
+/* ------------------------------------------------------------------ *
+ *  WebGL setup
+ * ------------------------------------------------------------------ */
+const canvas = document.getElementById("gl");
+const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, preserveDrawingBuffer: false });
+const errEl = document.getElementById("err");
+if (!gl) { errEl.textContent = "This browser has no WebGL2, which the visualizer needs. Try a recent Chrome, Firefox or Safari."; return; }
+
+const VERT = `#version 300 es
+in vec2 aPos; out vec2 vUv;
+void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+
+// The feedback pass: sample last frame through a warped coordinate, decay it, add new waves.
+const WARP = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uPrev, uWave;
+uniform float uTime, uBass, uMid, uTreb, uBeat, uZoom, uRot, uWarp, uDecay, uHue, uAspect, uMode, uDrift, uWaveGain;
+vec3 hueShift(vec3 c, float h){
+  const vec3 k = vec3(0.57735);
+  float ca = cos(h);
+  return c * ca + cross(k, c) * sin(h) + k * dot(k, c) * (1.0 - ca);
+}
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+void main(){
+  vec2 p = vUv - 0.5; p.x *= uAspect;
+  float r = length(p);
+  float a = atan(p.y, p.x);
+  int m = int(uMode + 0.5);
+  float zoom = uZoom, ang = uRot;
+  if (m == 1) {            // spiral: rotation grows toward the centre
+    ang += 0.025 * sin(r * 8.0 - uTime) + uWarp * 0.03 / (r + 0.25);
+  } else if (m == 2) {     // ripple: concentric waves push pixels in and out
+    p += normalize(p + 1e-5) * sin(r * 34.0 - uTime * 4.0) * 0.0035 * (1.0 + uBass * 2.0);
+  } else if (m == 3) {     // petals: angular zoom
+    zoom += 0.035 * sin(a * 6.0 + uTime * 0.8) * (0.6 + uMid);
+  } else if (m == 4) {     // vortex: fast sink in the middle, slow at the edges
+    zoom = mix(0.88, 1.01, smoothstep(0.0, 0.75, r)) + (uZoom - 0.97);
+    ang += 0.06 * (1.0 - r);
+  } else if (m == 5) {     // tunnel out: zoom away from the viewer, mirrored edges fold back in
+    zoom = 2.0 - uZoom;
+    ang -= uRot * 0.5;
+  }
+  p = rot(ang) * p * zoom;
+  p += uWarp * 0.006 * vec2(sin(p.y * 9.0 + uTime * 1.3), cos(p.x * 7.0 - uTime * 1.1));
+  p += uDrift * 0.002 * vec2(cos(uTime * 0.31), sin(uTime * 0.23));
+  vec2 q = vec2(p.x / uAspect, p.y) + 0.5;
+  vec3 c = texture(uPrev, q).rgb;
+  c = hueShift(c, uHue);
+  c = c * uDecay - 1.2 / 255.0;          // the bias stops 8-bit trails from never fading out
+  vec3 w = texture(uWave, vUv).rgb * uWaveGain * (1.0 + uBeat * 0.5);
+  c += w * (1.0 - c * 0.7);              // screen-like add: bright areas take less, so it never bleaches to white
+  float pk = max(c.r, max(c.g, c.b));
+  c *= mix(1.0, 0.94, smoothstep(0.75, 1.0, pk)); // gently pull saturated regions back down
+  o = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`;
+
+// The display pass: optional symmetry, chromatic split, vignette.
+const SHOW = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uTex;
+uniform float uSym, uAspect, uTime, uAberr, uGlow;
+void main(){
+  vec2 p = vUv - 0.5;
+  int s = int(uSym + 0.5);
+  if (s == 1) { p.x = abs(p.x); }
+  else if (s == 2) { p = abs(p); }
+  else if (s >= 3) {
+    float n = s == 3 ? 6.0 : 8.0;
+    p.x *= uAspect;
+    float r = length(p), a = atan(p.y, p.x) + uTime * 0.05;
+    float seg = 6.2831853 / n;
+    a = mod(a, seg); a = abs(a - seg * 0.5);
+    p = vec2(cos(a), sin(a)) * r; p.x /= uAspect;
+  }
+  vec2 uv = p + 0.5;
+  vec2 d = (uv - 0.5) * uAberr;
+  vec3 c = vec3(texture(uTex, uv + d).r, texture(uTex, uv).g, texture(uTex, uv - d).b);
+  c += c * c * uGlow;
+  vec2 v = vUv - 0.5;
+  c *= 1.0 - dot(v, v) * 0.9;
+  o = vec4(c, 1.0);
+}`;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, VERT));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.bindAttribLocation(p, 0, "aPos");
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i).name; u[name] = gl.getUniformLocation(p, name); }
+  return { p, u };
+}
+const warpProg = program(WARP);
+const showProg = program(SHOW);
+
+const vbo = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+function makeTex(w, h, wrap) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+  return t;
+}
+
+// Waves are drawn with the 2D canvas API (thick, round-capped lines) and uploaded as a texture.
+const waveCanvas = document.createElement("canvas");
+const wctx = waveCanvas.getContext("2d");
+let waveTex = null;
+let fbs = [];       // [{tex, fb}, {tex, fb}] ping-pong pair
+let cur = 0;
+let W = 0, H = 0, FW = 0, FH = 0;
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = Math.max(1, Math.round(innerWidth * dpr));
+  H = Math.max(1, Math.round(innerHeight * dpr));
+  canvas.width = W; canvas.height = H;
+  // The feedback buffer runs a bit below screen resolution: cheaper, and the softness suits it.
+  const scale = Math.min(1, 1400 / Math.max(innerWidth, innerHeight)) * Math.min(dpr, 1.25);
+  FW = Math.max(2, Math.round(innerWidth * scale));
+  FH = Math.max(2, Math.round(innerHeight * scale));
+  for (const f of fbs) { gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fb); }
+  fbs = [0, 1].map(() => {
+    const tex = makeTex(FW, FH, gl.MIRRORED_REPEAT);
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    return { tex, fb };
+  });
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  waveCanvas.width = FW; waveCanvas.height = FH;
+  if (waveTex) gl.deleteTexture(waveTex);
+  waveTex = makeTex(FW, FH, gl.CLAMP_TO_EDGE);
+}
+addEventListener("resize", resize);
+resize();
+
+/* ------------------------------------------------------------------ *
+ *  Audio
+ * ------------------------------------------------------------------ */
+let actx = null, analyser = null, outGain = null;
+let freq = null, wave = null;
+let mode = "none";       // none | demo | mic | file
+let micStream = null, micNode = null;
+let audioEl = null, elNode = null;
+let demo = null;
+
+function ensureAudio() {
+  if (actx) { if (actx.state === "suspended") actx.resume(); return; }
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  analyser = actx.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = 0.72;
+  outGain = actx.createGain();
+  analyser.connect(outGain).connect(actx.destination);
+  freq = new Uint8Array(analyser.frequencyBinCount);
+  wave = new Float32Array(analyser.fftSize);
+}
+
+function stopAll() {
+  if (demo) { demo.stop(); demo = null; }
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  if (micNode) { micNode.disconnect(); micNode = null; }
+  if (audioEl) audioEl.pause();
+  mode = "none";
+  syncButtons();
+}
+
+function startDemo() {
+  ensureAudio(); stopAll();
+  demo = makeDemo(actx, analyser);
+  outGain.gain.value = 1;
+  mode = "demo"; syncButtons(); dismissStart();
+  toast("Demo beat");
+}
+
+async function startMic() {
+  ensureAudio();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    stopAll();
+    micStream = stream;
+    micNode = actx.createMediaStreamSource(stream);
+    micNode.connect(analyser);
+    outGain.gain.value = 0;        // don't play the mic back through the speakers
+    mode = "mic"; syncButtons(); dismissStart();
+    toast("Listening");
+  } catch (e) {
+    const msg = "Microphone access was blocked. Allow it in your browser's site settings, or load a track instead.";
+    errEl.textContent = msg; toast("Mic blocked");
+  }
+}
+
+function startFile(file) {
+  if (!file) return;
+  if (!/^audio\//.test(file.type) && !/\.(mp3|wav|ogg|oga|flac|m4a|aac|opus|webm)$/i.test(file.name)) {
+    errEl.textContent = "That file isn't audio. Try an MP3, WAV, OGG, FLAC or M4A."; toast("Not an audio file"); return;
+  }
+  ensureAudio(); stopAll();
+  if (!audioEl) {
+    audioEl = new Audio();
+    audioEl.loop = true;
+    elNode = actx.createMediaElementSource(audioEl);
+    elNode.connect(analyser);
+  }
+  if (audioEl.src) URL.revokeObjectURL(audioEl.src);
+  audioEl.src = URL.createObjectURL(file);
+  outGain.gain.value = 1;
+  audioEl.play().catch(() => { errEl.textContent = "The browser couldn't play that file."; });
+  mode = "file"; syncButtons(); dismissStart();
+  toast(file.name.replace(/\.[^.]+$/, ""));
+}
+
+/* A small generated techno loop so the visualizer has something to chew on with no input. */
+function makeDemo(ctx, dest) {
+  const bpm = 124, step = 60 / bpm / 4;
+  const master = ctx.createGain(); master.gain.value = 0.75;
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -14; comp.ratio.value = 4;
+  master.connect(comp).connect(dest);
+
+  const delay = ctx.createDelay(1); delay.delayTime.value = step * 3;
+  const fbk = ctx.createGain(); fbk.gain.value = 0.38;
+  const wet = ctx.createGain(); wet.gain.value = 0.45;
+  delay.connect(fbk).connect(delay); delay.connect(wet).connect(master);
+
+  const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const nd = noise.getChannelData(0);
+  for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+
+  const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+  const chords = [[57, 60, 64, 69], [53, 57, 60, 65], [48, 52, 55, 60], [55, 59, 62, 67]];
+  const roots = [33, 29, 36, 31];
+
+  function env(g, t, a, peak, d) {
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + a);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
+  }
+  function kick(t) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.13);
+    env(g, t, 0.002, 1.0, 0.42);
+    o.connect(g).connect(master); o.start(t); o.stop(t + 0.5);
+  }
+  function hit(t, type, f, q, peak, d) {
+    const s = ctx.createBufferSource(); s.buffer = noise;
+    const flt = ctx.createBiquadFilter(); flt.type = type; flt.frequency.value = f; flt.Q.value = q;
+    const g = ctx.createGain(); env(g, t, 0.001, peak, d);
+    s.connect(flt).connect(g).connect(master); s.start(t, Math.random() * 0.5); s.stop(t + d + 0.05);
+  }
+  function bass(t, m) {
+    const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    o.type = "sawtooth"; o.frequency.value = mtof(m);
+    f.type = "lowpass"; f.Q.value = 8;
+    f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(140, t + step * 1.6);
+    env(g, t, 0.004, 0.32, step * 1.7);
+    o.connect(f).connect(g).connect(master); o.start(t); o.stop(t + step * 2);
+  }
+  function arp(t, m, cutoff) {
+    const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    o.type = "square"; o.frequency.value = mtof(m);
+    f.type = "lowpass"; f.frequency.value = cutoff; f.Q.value = 6;
+    env(g, t, 0.003, 0.07, 0.14);
+    o.connect(f).connect(g); g.connect(master); g.connect(delay);
+    o.start(t); o.stop(t + 0.2);
+  }
+  function pad(t, notes, dur) {
+    const f = ctx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 1100;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.035, t + 0.6);
+    g.gain.setValueAtTime(0.035, t + dur - 0.4);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    f.connect(g).connect(master);
+    for (const m of notes) for (const det of [-9, 7]) {
+      const o = ctx.createOscillator(); o.type = "sawtooth"; o.frequency.value = mtof(m - 12); o.detune.value = det;
+      o.connect(f); o.start(t); o.stop(t + dur + 0.05);
+    }
+  }
+
+  let i = 0, next = ctx.currentTime + 0.08;
+  function play(i, t) {
+    const s = i % 16, bar = Math.floor(i / 16) % 4, section = Math.floor(i / 64) % 4;
+    const ch = chords[bar];
+    if (s % 4 === 0) kick(t);
+    if (s % 4 === 2) hit(t, "highpass", 8000, 0.7, 0.16, 0.12);          // open hat
+    else hit(t, "highpass", 9500, 0.7, 0.05, 0.03);                      // closed hat
+    if (section > 0 && (s === 4 || s === 12)) hit(t, "bandpass", 1400, 1.2, 0.5, 0.16);
+    if (s % 2 === 1 || s === 0) bass(t, roots[bar] + (s === 14 ? 12 : 0));
+    if (section !== 1) {
+      const cutoff = 900 + 2600 * (0.5 + 0.5 * Math.sin(i / 24));
+      arp(t, ch[(s * 3) % 4] + 12 * (s % 3 === 2 ? 1 : 0), cutoff);
+    }
+    if (s === 0) pad(t, ch, step * 16);
+  }
+  const timer = setInterval(() => {
+    while (next < ctx.currentTime + 0.15) { play(i, next); next += step; i++; }
+  }, 25);
+  return { stop() { clearInterval(timer); master.gain.setTargetAtTime(0, ctx.currentTime, 0.05); setTimeout(() => master.disconnect(), 400); } };
+}
+
+/* Band levels and beat detection. Levels are relative to a slow running average,
+   so a quiet song and a loud song both drive the visuals the same amount. */
+const bands = { bass: 0, mid: 0, treb: 0, bassRel: 0, midRel: 0, trebRel: 0, beat: 0 };
+const avg = { bass: 0.1, mid: 0.1, treb: 0.1 };
+let lastBeat = 0;
+function bandAvg(lo, hi) { let s = 0; for (let k = lo; k < hi; k++) s += freq[k]; return s / ((hi - lo) * 255); }
+
+function analyse(now) {
+  if (!analyser || mode === "none") {
+    bands.bass = bands.mid = bands.treb = 0;
+    bands.bassRel = bands.midRel = bands.trebRel = 0;
+    bands.beat *= 0.9;
+    return false;
+  }
+  analyser.getByteFrequencyData(freq);
+  analyser.getFloatTimeDomainData(wave);
+  const binHz = actx.sampleRate / analyser.fftSize;
+  const b = bandAvg(1, Math.max(2, Math.round(180 / binHz)));
+  const m = bandAvg(Math.round(180 / binHz), Math.round(2000 / binHz));
+  const t = bandAvg(Math.round(2000 / binHz), Math.round(9000 / binHz));
+  for (const [k, v] of [["bass", b], ["mid", m], ["treb", t]]) {
+    avg[k] += (v - avg[k]) * 0.01;
+    bands[k] = v;
+    bands[k + "Rel"] = Math.min(3, v / Math.max(avg[k], 0.02));
+  }
+  bands.beat *= 0.86;
+  if (bands.bassRel > 1.28 && b > 0.18 && now - lastBeat > 280) {
+    lastBeat = now; bands.beat = 1; onBeat(now);
+  }
+  return true;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Presets
+ * ------------------------------------------------------------------ */
+const WARP_NAMES = ["Tunnel", "Spiral", "Ripple", "Petals", "Vortex", "Exhale"];
+const WAVE_NAMES = ["Scope", "Halo", "Lissajous", "Spectrum", "Starburst", "Helix", "Comet"];
+const SYM_NAMES = ["", "Mirror", "Quad", "Hex", "Octo"];
+// Dense styles (filled bars, many rays) pile up light quickly, so they feed the loop more gently.
+const STYLE_GAIN = [1, 1, 0.75, 0.4, 0.45, 1, 0.8];
+
+const CURATED = [
+  { warp: 0, waveStyle: 1, sym: 0, zoom: 0.965, rot: 0.006,  warpAmt: 0.6, decay: 0.955, hue: 0.010, glow: 0.5, drift: 1 },
+  { warp: 1, waveStyle: 0, sym: 0, zoom: 0.975, rot: 0.010,  warpAmt: 1.0, decay: 0.960, hue: 0.016, glow: 0.4, drift: 1 },
+  { warp: 4, waveStyle: 4, sym: 3, zoom: 0.970, rot: -0.004, warpAmt: 0.5, decay: 0.950, hue: 0.008, glow: 0.6, drift: 0 },
+  { warp: 2, waveStyle: 2, sym: 2, zoom: 0.985, rot: 0.003,  warpAmt: 0.8, decay: 0.965, hue: 0.020, glow: 0.4, drift: 1 },
+  { warp: 3, waveStyle: 3, sym: 1, zoom: 0.970, rot: 0.000,  warpAmt: 0.7, decay: 0.950, hue: 0.012, glow: 0.5, drift: 0 },
+  { warp: 5, waveStyle: 5, sym: 0, zoom: 0.975, rot: 0.008,  warpAmt: 0.9, decay: 0.945, hue: 0.006, glow: 0.7, drift: 2 },
+  { warp: 0, waveStyle: 6, sym: 4, zoom: 0.960, rot: 0.012,  warpAmt: 0.4, decay: 0.958, hue: 0.014, glow: 0.5, drift: 0 },
+];
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+function randomPreset() {
+  return {
+    warp: Math.floor(Math.random() * WARP_NAMES.length),
+    waveStyle: Math.floor(Math.random() * WAVE_NAMES.length),
+    sym: pick([0, 0, 0, 1, 2, 3, 4]),
+    zoom: rnd(0.955, 0.99),
+    rot: rnd(-0.014, 0.014),
+    warpAmt: rnd(0.2, 1.3),
+    decay: rnd(0.94, 0.968),
+    hue: rnd(0.004, 0.024) * (Math.random() < 0.3 ? -1 : 1),
+    glow: rnd(0.2, 0.8),
+    drift: pick([0, 1, 2]),
+  };
+}
+function presetName(p) { return [SYM_NAMES[p.sym], WARP_NAMES[p.warp], WAVE_NAMES[p.waveStyle]].filter(Boolean).join(" · "); }
+
+const history = [];
+let histPos = -1;
+let preset = CURATED[0];
+const live = { ...preset };     // continuous values ease toward the preset
+let presetStart = 0;
+let curatedIdx = 0;
+
+function setPreset(p, now) {
+  preset = p; presetStart = now;
+  live.warp = p.warp; live.waveStyle = p.waveStyle; live.sym = p.sym; live.drift = p.drift;
+  toast(presetName(p));
+}
+function nextPreset(now) {
+  if (histPos < history.length - 1) { histPos++; setPreset(history[histPos], now); return; }
+  let p;
+  if (curatedIdx < CURATED.length - 1) p = CURATED[++curatedIdx];
+  else p = randomPreset();
+  history.push(p); histPos = history.length - 1;
+  setPreset(p, now);
+}
+function prevPreset(now) { if (histPos > 0) { histPos--; setPreset(history[histPos], now); } }
+history.push(preset); histPos = 0;
+
+let auto = true;
+let calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let beatsSincePreset = 0;
+function onBeat(now) {
+  beatsSincePreset++;
+  if (auto && now - presetStart > 14000 && beatsSincePreset > 24 && Math.random() < 0.12) {
+    beatsSincePreset = 0; nextPreset(now);
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ *  Wave drawing
+ * ------------------------------------------------------------------ */
+const N = 512;                         // points per waveform
+const pts = new Float32Array(N);
+const spec = new Float32Array(96);
+let hueBase = Math.random() * 360;
+
+function sampleWave(t, hasAudio) {
+  if (hasAudio) {
+    const stride = Math.floor(wave.length / N);
+    for (let k = 0; k < N; k++) pts[k] = wave[k * stride];
+    const bins = freq.length * 0.42;  // ignore the near-empty top of the spectrum
+    for (let k = 0; k < spec.length; k++) {
+      const lo = Math.floor(Math.pow(k / spec.length, 2) * bins) + 1;
+      const hi = Math.max(lo + 1, Math.floor(Math.pow((k + 1) / spec.length, 2) * bins) + 1);
+      let s = 0; for (let j = lo; j < hi; j++) s = Math.max(s, freq[j]);
+      spec[k] = s / 255;
+    }
+  } else {
+    // idle shimmer so the screen is alive before any sound arrives
+    for (let k = 0; k < N; k++) pts[k] = 0.18 * Math.sin(k * 0.05 + t * 2) * Math.sin(k * 0.013 - t * 0.7);
+    for (let k = 0; k < spec.length; k++) spec[k] = 0.15 + 0.12 * Math.sin(k * 0.3 + t * 3);
+  }
+}
+
+function drawWaves(t, dt) {
+  const w = FW, h = FH, cx = w / 2, cy = h / 2, R = Math.min(w, h);
+  wctx.globalCompositeOperation = "source-over";
+  wctx.fillStyle = "#000"; wctx.fillRect(0, 0, w, h);
+  wctx.globalCompositeOperation = "lighter";
+  wctx.lineCap = "round"; wctx.lineJoin = "round";
+
+  const energy = 0.5 + bands.bassRel * 0.35 + bands.beat * (calm ? 0.1 : 0.6);
+  const amp = R * 0.32 * (0.6 + 0.4 * energy);
+  const lw = Math.max(1.2, R / 380) * (1 + bands.beat * (calm ? 0.2 : 1.2));
+  const h1 = hueBase, h2 = hueBase + 140 + 40 * Math.sin(t * 0.2);
+  const col = (hue, l) => `hsl(${hue % 360} 100% ${l}%)`;
+
+  switch (live.waveStyle) {
+    case 0: { // Scope: two horizontal oscilloscope traces
+      for (const [hue, off, sign] of [[h1, -0.06, 1], [h2, 0.06, -1]]) {
+        wctx.strokeStyle = col(hue, 60); wctx.lineWidth = lw;
+        wctx.beginPath();
+        for (let k = 0; k < N; k++) {
+          const x = (k / (N - 1)) * w, y = cy + off * h + sign * pts[k] * amp * 1.3;
+          k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
+        }
+        wctx.stroke();
+      }
+      break;
+    }
+    case 1: { // Halo: circular oscilloscope
+      const base = R * (0.16 + 0.05 * bands.bassRel);
+      for (const [hue, scale, rotOff] of [[h1, 1, 0], [h2, 0.62, Math.PI]]) {
+        wctx.strokeStyle = col(hue, 62); wctx.lineWidth = lw;
+        wctx.beginPath();
+        for (let k = 0; k <= N; k++) {
+          const kk = k % N;
+          // taper both ends to zero so the ring closes without a seam
+          const v = pts[kk] * Math.min(1, kk / 24, (N - kk) / 24);
+          const a = (k / N) * Math.PI * 2 + t * 0.3 + rotOff;
+          const r = (base + v * amp * 0.9) * scale;
+          const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+          k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
+        }
+        wctx.stroke();
+      }
+      break;
+    }
+    case 2: { // Lissajous: plot the wave against a delayed copy of itself
+      const lag = 37 + Math.floor(20 * (0.5 + 0.5 * Math.sin(t * 0.4)));
+      const s = amp * 1.4;
+      wctx.lineWidth = lw * 0.8;
+      for (let pass = 0; pass < 2; pass++) {
+        wctx.strokeStyle = col(pass ? h2 : h1, 60);
+        wctx.beginPath();
+        for (let k = 0; k < N - lag; k++) {
+          let x = pts[k] * s, y = pts[k + lag] * s;
+          if (pass) { const tmp = x; x = -y; y = tmp; }
+          k ? wctx.lineTo(cx + x, cy + y) : wctx.moveTo(cx + x, cy + y);
+        }
+        wctx.stroke();
+      }
+      break;
+    }
+    case 3: { // Spectrum: mirrored bars growing from the horizon
+      const n = spec.length, bw = w / (n * 2);
+      for (let k = 0; k < n; k++) {
+        const v = spec[k] * h * 0.42;
+        wctx.fillStyle = col(h1 + k * 2.2, 55);
+        for (const x of [cx + k * bw, cx - (k + 1) * bw]) {
+          wctx.fillRect(x + bw * 0.2, cy - v, bw * 0.6, v * 2);
+        }
+      }
+      break;
+    }
+    case 4: { // Starburst: one ray per spectrum band
+      const n = spec.length, inner = R * 0.05;
+      wctx.lineWidth = lw;
+      for (let k = 0; k < n * 2; k++) {
+        const v = spec[k % n];
+        const a = (k / (n * 2)) * Math.PI * 2 - t * 0.2;
+        const len = inner + v * R * 0.42;
+        wctx.strokeStyle = col(h1 + v * 140, 50 + v * 20);
+        wctx.beginPath();
+        wctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+        wctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
+        wctx.stroke();
+      }
+      break;
+    }
+    case 5: { // Helix: two traces twisting around each other
+      wctx.lineWidth = lw;
+      for (const phase of [0, Math.PI]) {
+        wctx.strokeStyle = col(phase ? h2 : h1, 60);
+        wctx.beginPath();
+        for (let k = 0; k < N; k++) {
+          const u = k / (N - 1);
+          const x = u * w;
+          const y = cy + Math.sin(u * Math.PI * 4 + t * 2 + phase) * h * 0.14 + pts[k] * amp * 0.8;
+          k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
+        }
+        wctx.stroke();
+      }
+      break;
+    }
+    case 6: { // Comet: a glowing head orbiting on a path bent by the music
+      const heads = 3;
+      for (let j = 0; j < heads; j++) {
+        const a = t * (0.9 + j * 0.25) + j * 2.1;
+        const rr = R * (0.18 + 0.12 * Math.sin(t * 0.7 + j)) * (0.8 + 0.3 * bands.midRel);
+        const x = cx + Math.cos(a) * rr * (w / R) * 0.7, y = cy + Math.sin(a * 1.3) * rr;
+        const size = R * (0.012 + 0.02 * bands.bassRel + bands.beat * (calm ? 0.005 : 0.03));
+        wctx.fillStyle = col(h1 + j * 110, 60);
+        wctx.beginPath(); wctx.arc(x, y, size, 0, Math.PI * 2); wctx.fill();
+      }
+      // faint scope underneath so the waveform still reads
+      wctx.strokeStyle = col(h2, 40); wctx.lineWidth = lw * 0.6;
+      wctx.beginPath();
+      for (let k = 0; k < N; k++) { const x = (k / (N - 1)) * w, y = cy + pts[k] * amp; k ? wctx.lineTo(x, y) : wctx.moveTo(x, y); }
+      wctx.stroke();
+      break;
+    }
+  }
+
+  // beat sparks: a ring of dots on strong kicks
+  if (bands.beat > 0.95 && !calm) {
+    const n = 24, r = R * rnd(0.08, 0.3);
+    wctx.fillStyle = col(h2 + 60, 70);
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      wctx.beginPath(); wctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, lw * 1.4, 0, Math.PI * 2); wctx.fill();
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ *  Frame loop
+ * ------------------------------------------------------------------ */
+const meterBars = document.querySelectorAll(".meter i");
+let last = performance.now();
+const ease = (a, b, k) => a + (b - a) * k;
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const t = now / 1000;
+  const hasAudio = analyse(now);
+  if (!hasAudio && auto && now - presetStart > 20000) nextPreset(now);
+
+  const k = 1 - Math.pow(0.02, dt);  // ~frame-rate independent easing
+  for (const key of ["zoom", "rot", "warpAmt", "decay", "hue", "glow"]) live[key] = ease(live[key], preset[key], k);
+  const c = calm ? 0.35 : 1;
+  hueBase += (calm ? 8 : 25) * dt + bands.trebRel * 10 * dt * c;
+
+  sampleWave(t, hasAudio);
+  drawWaves(t, dt);
+  gl.bindTexture(gl.TEXTURE_2D, waveTex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, waveCanvas);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+
+  const src = fbs[cur], dst = fbs[1 - cur];
+  const aspect = FW / FH;
+  const bassPush = (bands.bassRel - 1) * 0.012 * c + bands.beat * 0.02 * c;
+
+  // feedback pass
+  gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb);
+  gl.viewport(0, 0, FW, FH);
+  gl.useProgram(warpProg.p);
+  const U = warpProg.u;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.tex); gl.uniform1i(U.uPrev, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, waveTex); gl.uniform1i(U.uWave, 1);
+  gl.uniform1f(U.uTime, t);
+  gl.uniform1f(U.uBass, bands.bassRel * c);
+  gl.uniform1f(U.uMid, bands.midRel * c);
+  gl.uniform1f(U.uTreb, bands.trebRel * c);
+  gl.uniform1f(U.uBeat, bands.beat * c);
+  gl.uniform1f(U.uZoom, live.zoom - bassPush * (calm ? 0.3 : 1));
+  gl.uniform1f(U.uRot, live.rot * (calm ? 0.5 : 1) * (1 + bands.midRel * 0.4));
+  gl.uniform1f(U.uWarp, live.warpAmt * (0.6 + bands.midRel * 0.5) * (calm ? 0.5 : 1));
+  gl.uniform1f(U.uDecay, live.decay);
+  gl.uniform1f(U.uHue, live.hue * (calm ? 0.4 : 1));
+  gl.uniform1f(U.uAspect, aspect);
+  gl.uniform1f(U.uMode, live.warp);
+  gl.uniform1f(U.uDrift, live.drift);
+  gl.uniform1f(U.uWaveGain, (calm ? 0.55 : 0.85) * STYLE_GAIN[live.waveStyle]);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // display pass
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(showProg.p);
+  const S = showProg.u;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, dst.tex); gl.uniform1i(S.uTex, 0);
+  gl.uniform1f(S.uSym, live.sym);
+  gl.uniform1f(S.uAspect, aspect);
+  gl.uniform1f(S.uTime, t);
+  gl.uniform1f(S.uAberr, calm ? 0.002 : 0.003 + bands.beat * 0.018);
+  gl.uniform1f(S.uGlow, live.glow * (calm ? 0.5 : 1));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  cur = 1 - cur;
+
+  meterBars[0].style.height = 2 + Math.min(24, bands.bass * 34) + "px";
+  meterBars[1].style.height = 2 + Math.min(24, bands.mid * 44) + "px";
+  meterBars[2].style.height = 2 + Math.min(24, bands.treb * 70) + "px";
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* ------------------------------------------------------------------ *
+ *  UI
+ * ------------------------------------------------------------------ */
+const $ = id => document.getElementById(id);
+const toastEl = $("toast");
+let toastTimer = 0;
+function toast(msg) {
+  toastEl.textContent = msg; toastEl.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2200);
+}
+function syncButtons() {
+  $("bDemo").setAttribute("aria-pressed", mode === "demo");
+  $("bMic").setAttribute("aria-pressed", mode === "mic");
+  $("bAuto").setAttribute("aria-pressed", auto);
+  $("bCalm").setAttribute("aria-pressed", calm);
+}
+function dismissStart() { $("start").hidden = true; errEl.textContent = ""; poke(); }
+
+let idleTimer = 0, uiLocked = false;
+function poke() {
+  if (uiLocked) return;
+  document.body.classList.add("ui-on");
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if ($("start").hidden) document.body.classList.remove("ui-on"); }, 2800);
+}
+addEventListener("pointermove", poke);
+addEventListener("pointerdown", poke);
+document.addEventListener("focusin", poke);
+
+function toggleFull() {
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  else document.documentElement.requestFullscreen?.().catch(() => toast("Fullscreen isn't available here"));
+}
+function toggleDemo() { mode === "demo" ? stopAll() : startDemo(); }
+function toggleMic() { mode === "mic" ? stopAll() : startMic(); }
+
+$("sDemo").onclick = startDemo;
+$("sMic").onclick = startMic;
+$("bDemo").onclick = toggleDemo;
+$("bMic").onclick = toggleMic;
+$("bNext").onclick = () => nextPreset(performance.now());
+$("bAuto").onclick = () => { auto = !auto; syncButtons(); toast(auto ? "Auto-cycle on" : "Auto-cycle off"); };
+$("bCalm").onclick = () => { calm = !calm; syncButtons(); toast(calm ? "Calm mode on" : "Calm mode off"); };
+$("bFull").onclick = toggleFull;
+for (const id of ["fileStart", "fileHud"]) $(id).addEventListener("change", e => { startFile(e.target.files[0]); e.target.value = ""; });
+
+addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.metaKey || e.ctrlKey || e.altKey) return;
+  const now = performance.now();
+  switch (e.key.toLowerCase()) {
+    case " ": if (e.target.tagName === "BUTTON") return; e.preventDefault(); nextPreset(now); break;
+    case "arrowright": nextPreset(now); break;
+    case "b": case "arrowleft": prevPreset(now); break;
+    case "a": $("bAuto").click(); break;
+    case "c": $("bCalm").click(); break;
+    case "f": toggleFull(); break;
+    case "h":
+      uiLocked = !uiLocked;
+      if (uiLocked) document.body.classList.remove("ui-on"); else poke();
+      break;
+  }
+});
+
+// drag and drop a track anywhere
+const drop = $("drop");
+let dragDepth = 0;
+addEventListener("dragenter", e => { if ([...e.dataTransfer.types].includes("Files")) { dragDepth++; drop.hidden = false; e.preventDefault(); } });
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; drop.hidden = true; } });
+addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; drop.hidden = true; startFile(e.dataTransfer.files[0]); });
+
+syncButtons();
+setTimeout(poke, 50);
+})();
+</script>
+</body>
+</html>

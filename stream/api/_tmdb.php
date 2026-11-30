@@ -207,16 +207,40 @@ function popular_pool(array $services): array {
     return $pool;
 }
 
+function norm_title(string $t): string {
+    $t = mb_strtolower(trim($t));
+    return strtr($t, ['á'=>'a','à'=>'a','ä'=>'a','â'=>'a','é'=>'e','è'=>'e','ë'=>'e','ê'=>'e','í'=>'i','ï'=>'i','ó'=>'o','ö'=>'o','ô'=>'o','ú'=>'u','ü'=>'u','ç'=>'c','ñ'=>'n']);
+}
+
 // Does a title start with these letters? Ignores case, accents and a leading article (The Last of Us -> L).
 function starts_with_letters(string $title, string $q): bool {
-    $norm = function (string $t): string {
-        $t = mb_strtolower(trim($t));
-        $t = strtr($t, ['á'=>'a','à'=>'a','ä'=>'a','â'=>'a','é'=>'e','è'=>'e','ë'=>'e','ê'=>'e','í'=>'i','ï'=>'i','ó'=>'o','ö'=>'o','ô'=>'o','ú'=>'u','ü'=>'u','ç'=>'c','ñ'=>'n']);
-        return $t;
-    };
-    $t = $norm($title); $q = $norm($q);
+    $t = norm_title($title); $q = norm_title($q);
     if ($t === '' || $q === '') return false;
     if (str_starts_with($t, $q)) return true;
     $bare = preg_replace('/^(the|de|het|een|a|an|le|la|les|el|los)\s+/u', '', $t);
     return str_starts_with($bare, $q);
+}
+
+// Does every word typed start a word in the title? "sto" matches "Toy Story", not "Yellowstone";
+// "last of" matches "The Last of Us". Ignores case and accents.
+function matches_words(string $title, string $q): bool {
+    $words = preg_split('/[^\p{L}\p{N}]+/u', norm_title($title), -1, PREG_SPLIT_NO_EMPTY);
+    $typed = preg_split('/[^\p{L}\p{N}]+/u', norm_title($q), -1, PREG_SPLIT_NO_EMPTY);
+    if (!$words || !$typed) return false;
+    foreach ($typed as $t) {
+        $ok = false;
+        foreach ($words as $w) if (str_starts_with($w, $t)) { $ok = true; break; }
+        if (!$ok) return false;
+    }
+    return true;
+}
+
+// The match rule for suggestions: one or two letters must start the title, longer input must start words.
+function suggest_match(array $r, string $q): bool {
+    $names = [(string)($r['title'] ?? $r['name'] ?? ''), (string)($r['original_title'] ?? $r['original_name'] ?? '')];
+    foreach ($names as $n) {
+        if ($n === '') continue;
+        if (mb_strlen($q) <= 2 ? starts_with_letters($n, $q) : matches_words($n, $q)) return true;
+    }
+    return false;
 }

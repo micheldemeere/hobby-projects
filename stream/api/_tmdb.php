@@ -23,7 +23,7 @@ const SERVICE_MATCH = [
     'netflix' => '/netflix/i', 'disney' => '/disney/i', 'prime' => '/amazon prime|prime video/i',
     'videoland' => '/videoland/i', 'hbo' => '/hbo|^max$/i', 'sky' => '/skyshowtime/i', 'npo' => '/npo/i',
     'apple' => '/apple tv/i', 'crunchy' => '/crunchyroll/i', 'goanime' => '/goanime/i',
-    'pathe' => '/path[eé]/i', 'youtube' => '/youtube premium/i',
+    'pathe' => '/path[eé]/i', 'youtube' => '/youtube premium/i', 'ziggo' => '/ziggo/i',
 ];
 
 function fail(int $code, string $msg): never {

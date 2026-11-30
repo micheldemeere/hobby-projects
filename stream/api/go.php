@@ -31,6 +31,7 @@ const FALLBACK = [
     'goanime'   => 'https://www.goanime.nl/',
     'pathe'     => 'https://www.pathe-thuis.nl/',
     'youtube'   => 'https://www.youtube.com/results?search_query=%s',
+    'ziggo'     => 'https://www.ziggogo.tv/',
 ];
 
 $svc = (string)($_GET['svc'] ?? '');

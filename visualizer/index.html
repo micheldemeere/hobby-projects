@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Phosphor Drift</title>
+<title>mDm@ Visualizer</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unica+One&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -38,7 +38,7 @@ body.ui-on canvas#gl { cursor: default; }
 }
 body.ui-on .hud { opacity: 1; }
 body.ui-on .hud > * { pointer-events: auto; }
-.brand { font: 22px/1 var(--display); letter-spacing: .12em; text-transform: uppercase; margin-right: 6px;
+.brand { font: 22px/1 var(--display); letter-spacing: .12em; margin-right: 6px;
   background: linear-gradient(90deg, var(--hot), var(--cool)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .hud button, .hud label.btn {
   font: 600 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase;
@@ -48,7 +48,6 @@ body.ui-on .hud > * { pointer-events: auto; }
 .hud button:hover, .hud label.btn:hover { border-color: var(--cool); }
 .hud button[aria-pressed="true"] { border-color: var(--hot); color: #fff; box-shadow: inset 0 0 0 1px var(--hot); }
 .hud button:focus-visible, .hud label.btn:focus-within, .start button:focus-visible { outline: 2px solid var(--cool); outline-offset: 2px; }
-.hud input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .meter { display: flex; gap: 3px; align-items: flex-end; height: 26px; padding: 0 4px; }
 .meter i { width: 5px; background: var(--cool); border-radius: 1px; height: 2px; transition: height .05s linear; }
 .meter i:nth-child(1) { background: var(--hot); }
@@ -72,7 +71,7 @@ body.ui-on .keys { opacity: 1; }
   background: radial-gradient(ellipse at 50% 40%, rgba(60, 20, 90, .55), rgba(5, 4, 10, .92) 70%);
 }
 .start .card { max-width: 30rem; display: grid; gap: 18px; text-align: left; }
-.start h1 { margin: 0; font: clamp(44px, 11vw, 84px)/.9 var(--display); letter-spacing: .06em; text-transform: uppercase;
+.start h1 { margin: 0; font: clamp(40px, 10vw, 84px)/.9 var(--display); letter-spacing: .06em;
   background: linear-gradient(100deg, var(--hot), #b98bff 45%, var(--cool)); -webkit-background-clip: text; background-clip: text; color: transparent; text-wrap: balance; }
 .start p { margin: 0; color: var(--dim); max-width: 60ch; }
 .start .row { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -81,7 +80,6 @@ body.ui-on .keys { opacity: 1; }
   background: rgba(20, 14, 40, .8); border: 1px solid var(--edge); padding: 13px 16px; border-radius: 3px; cursor: pointer;
 }
 .start button.primary { border-color: var(--hot); box-shadow: 0 0 24px rgba(255, 79, 216, .35); }
-.start input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .start .warn { font-size: 11px; color: var(--dim); border-left: 2px solid var(--hot); padding-left: 10px; }
 .start .hint { font-size: 12px; color: var(--dim); }
 .start .hint b { color: var(--ink); font-weight: 600; }
@@ -110,11 +108,26 @@ body.ui-on .spot, .spot:hover, .spot:focus-within { opacity: 1; }
 .spot button { cursor: pointer; text-transform: uppercase; }
 .spot button:hover { border-color: var(--cool); }
 .spot button:focus-visible, .spot input:focus-visible { outline: 2px solid var(--cool); outline-offset: 2px; }
-.spot .spot-viz[aria-pressed="true"] { border-color: var(--hot); box-shadow: inset 0 0 0 1px var(--hot); }
+.spot #spotViz[aria-pressed="true"] { border-color: var(--hot); box-shadow: inset 0 0 0 1px var(--hot); }
 .spot .spot-x { padding: 6px 8px; }
-.spot-embed { position: relative; min-height: 80px; border-radius: 12px; overflow: hidden; background: rgba(0, 0, 0, .35); }
-.spot-embed iframe { display: block; border: 0; }
-.spot-wait { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; color: var(--dim); font-size: 11px; }
+.spot .spot-cta { background: #1ed760; color: #05040a; border-color: #1ed760; padding: 10px 12px; }
+.spot .spot-cta:hover { background: #3be477; border-color: #3be477; }
+.spot-login, .spot-player { display: grid; gap: 8px; }
+.spot-sub { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--dim); }
+.spot-now { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.spot-art { width: 56px; height: 56px; border-radius: 4px; flex: none; object-fit: cover; }
+.spot-art-empty { background: linear-gradient(135deg, rgba(255, 79, 216, .35), rgba(60, 242, 255, .35)); }
+.spot-meta { display: grid; gap: 3px; min-width: 0; }
+.spot-meta strong { font: 600 13px/1.25 var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spot-meta span { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spot-ctrl { display: flex; align-items: center; gap: 6px; }
+.spot .spot-ico { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
+.spot .spot-main { width: 36px; height: 36px; background: var(--ink); border-color: var(--ink); }
+.spot .spot-main svg { fill: #05040a; }
+.spot-ico svg { width: 12px; height: 12px; fill: var(--ink); }
+.spot-bar { flex: 1; height: 3px; background: rgba(255, 255, 255, .15); border-radius: 2px; overflow: hidden; }
+.spot-bar i { display: block; height: 100%; width: 0; background: #1ed760; }
+.spot-time { font: 10.5px/1 var(--mono); color: var(--dim); font-variant-numeric: tabular-nums; min-width: 4ch; text-align: right; }
 .spot-form { display: flex; gap: 6px; }
 .spot-form input { flex: 1; min-width: 0; font-weight: 400; letter-spacing: 0; text-transform: none; }
 .spot-note { margin: 0; font-size: 10.5px; line-height: 1.5; color: var(--dim); }
@@ -122,21 +135,16 @@ body.ui-on .spot, .spot:hover, .spot:focus-within { opacity: 1; }
 .spot-note.bad { color: #ff8a9a; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 560px) { .keys { display: none; } }
-.drop { position: fixed; inset: 12px; border: 2px dashed var(--cool); border-radius: 8px; display: grid; place-items: center;
-  font: 28px var(--display); letter-spacing: .2em; color: var(--cool); background: rgba(5, 4, 10, .6); pointer-events: none; }
 </style>
 </head>
 <body class="ui-on">
 <canvas id="gl"></canvas>
 
 <div class="hud" id="hud">
-  <span class="brand">Phosphor Drift</span>
-  <button id="bDemo" type="button" aria-pressed="false">Demo beat</button>
+  <span class="brand">mDm@ Visualizer</span>
   <button id="bSpot" type="button" aria-pressed="false" aria-controls="spot">Spotify player</button>
-  <button id="bTab" type="button" aria-pressed="false">Other tab</button>
   <button id="bMic" type="button" aria-pressed="false">Mic</button>
   <select id="devSel" aria-label="Audio input device" hidden></select>
-  <label class="btn" for="fileHud">Load track<input id="fileHud" type="file" accept="audio/*"></label>
   <button id="bNext" type="button">Next preset</button>
   <button id="bAuto" type="button" aria-pressed="true">Auto-cycle</button>
   <button id="bCalm" type="button" aria-pressed="false">Calm mode</button>
@@ -147,37 +155,56 @@ body.ui-on .spot, .spot:hover, .spot:focus-within { opacity: 1; }
 <section class="spot" id="spot" aria-label="Spotify player" hidden>
   <div class="spot-head">
     <span class="spot-title">Spotify</span>
-    <button id="spotViz" class="spot-viz" type="button" aria-pressed="false">Visualize</button>
+    <button id="spotViz" type="button" aria-pressed="false" hidden>Visualize</button>
+    <button id="spotOut" type="button" hidden>Log out</button>
     <button id="spotClose" class="spot-x" type="button" aria-label="Close the Spotify player">✕</button>
   </div>
-  <div class="spot-embed"><div id="spotEmbed"></div><p class="spot-wait" id="spotWait">Loading player…</p></div>
-  <form class="spot-form" id="spotForm">
-    <label class="vh" for="spotUrl">Spotify link</label>
-    <input id="spotUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false"
-      placeholder="Paste a Spotify link: track, album, playlist">
-    <button type="submit">Load</button>
-  </form>
-  <p class="spot-note" id="spotNote">Press <b>Visualize</b>, choose <b>This tab</b> and keep tab audio on. Log in to Spotify in this browser for full songs; otherwise you hear 30-second previews.</p>
+
+  <div id="spotLogin" class="spot-login">
+    <p class="spot-sub">Log in with your Spotify account to play your music here and visualize it. Playing in the browser needs Spotify Premium.</p>
+    <button id="spotLoginBtn" class="spot-cta" type="button">Log in with Spotify</button>
+  </div>
+
+  <div id="spotPlayer" class="spot-player" hidden>
+    <div class="spot-now">
+      <img id="spotArt" class="spot-art" alt="" width="56" height="56" hidden>
+      <div class="spot-art spot-art-empty" id="spotArtEmpty" aria-hidden="true"></div>
+      <div class="spot-meta">
+        <strong id="spotTrack">Not playing here yet</strong>
+        <span id="spotArtist">Press Play here, or paste a link below</span>
+      </div>
+    </div>
+    <div class="spot-ctrl">
+      <button id="spotPrev" class="spot-ico" type="button" aria-label="Previous track"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h2v12H3zM14 2v12L6 8z"/></svg></button>
+      <button id="spotPlay" class="spot-ico spot-main" type="button" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path id="spotPlayIcon" d="M4 2l10 6-10 6z"/></svg></button>
+      <button id="spotNext" class="spot-ico" type="button" aria-label="Next track"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2h2v12h-2zM2 2v12l8-6z"/></svg></button>
+      <div class="spot-bar" aria-hidden="true"><i id="spotBar"></i></div>
+      <span class="spot-time" id="spotTime">0:00</span>
+    </div>
+    <button id="spotHere" class="spot-cta" type="button" hidden>Play here</button>
+    <form class="spot-form" id="spotForm">
+      <label class="vh" for="spotUrl">Spotify link</label>
+      <input id="spotUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+        placeholder="Paste a Spotify link: track, album, playlist">
+      <button type="submit">Play</button>
+    </form>
+  </div>
+  <p class="spot-note" id="spotNote" role="status"></p>
 </section>
 
 <div class="keys"><kbd>Space</kbd> next &nbsp;<kbd>B</kbd> previous &nbsp;<kbd>A</kbd> auto &nbsp;<kbd>C</kbd> calm &nbsp;<kbd>F</kbd> fullscreen &nbsp;<kbd>H</kbd> hide controls &nbsp;<kbd>S</kbd> Spotify</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="banner" id="banner" role="alert" hidden><span id="bannerText"></span><button id="bannerClose" type="button" aria-label="Dismiss">✕</button></div>
-<div class="drop" id="drop" hidden>Drop to play</div>
-
 <div class="start" id="start">
   <div class="card">
-    <h1>Phosphor Drift</h1>
-    <p>A feedback-loop music visualizer. Every frame is the last frame, zoomed, twisted and recoloured, with fresh waveforms burned on top.</p>
+    <h1>mDm@ Visualizer</h1>
+    <p>A feedback-loop music visualizer for your Spotify. Every frame is the last frame, zoomed, twisted and recoloured, with fresh waveforms burned on top.</p>
     <div class="row">
-      <button id="sDemo" class="primary" type="button">Play demo beat</button>
-      <button id="sSpot" type="button">Spotify player</button>
-      <button id="sTab" type="button">Capture another tab</button>
+      <button id="sSpot" class="primary" type="button">Spotify player</button>
       <button id="sMic" type="button">Use microphone</button>
-      <label class="btn" for="fileStart">Load a track<input id="fileStart" type="file" accept="audio/*"></label>
     </div>
     <p class="err" id="err" role="alert"></p>
-    <p class="hint">Spotify: open the Spotify web player in another tab, press <b>Capture Spotify tab</b>, pick that tab and switch on <b>Share tab audio</b>. Works in Chrome and Edge.</p>
+    <p class="hint">Spotify: log in with your Spotify account (Premium), press play, then <b>Visualize</b> and choose <b>This tab</b> with tab audio on. Works in Chrome and Edge.</p>
     <p class="warn">Contains fast-moving colour and beat-synced flashes. Calm mode slows everything down and removes flashes; it is on by default if your system asks for reduced motion.</p>
   </div>
 </div>
@@ -348,10 +375,8 @@ resize();
  * ------------------------------------------------------------------ */
 let actx = null, analyser = null, outGain = null;
 let freq = null, wave = null;
-let mode = "none";       // none | demo | mic | tab | self | file
+let mode = "none";       // none | mic | self
 let micStream = null, micNode = null;
-let audioEl = null, elNode = null;
-let demo = null;
 
 function ensureAudio() {
   if (actx) { if (actx.state === "suspended") actx.resume(); return; }
@@ -366,21 +391,11 @@ function ensureAudio() {
 }
 
 function stopAll() {
-  if (demo) { demo.stop(); demo = null; }
   if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
   liveStream = null;
   if (micNode) { micNode.disconnect(); micNode = null; }
-  if (audioEl) audioEl.pause();
   mode = "none";
   syncButtons();
-}
-
-function startDemo() {
-  ensureAudio(); stopAll();
-  demo = makeDemo(actx, analyser);
-  outGain.gain.value = 1;
-  mode = "demo"; syncButtons(); dismissStart();
-  toast("Demo beat");
 }
 
 /* Why a capture failed, in words a person can act on. */
@@ -419,7 +434,8 @@ function useStream(stream, newMode, label) {
   toast(label);
 }
 
-async function startTab(self = false) {
+/* Capture this tab's own sound: the Spotify player plays here. */
+async function startTab() {
   ensureAudio();
   if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { fail(explain(null, "tab capture"), "Tab capture unavailable"); return; }
   try {
@@ -427,18 +443,16 @@ async function startTab(self = false) {
       video: true,               // browsers require video in the request; we ignore it
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       systemAudio: "include",
-      selfBrowserSurface: self ? "include" : "exclude",
-      preferCurrentTab: self,
+      selfBrowserSurface: "include",
+      preferCurrentTab: true,
       surfaceSwitching: "exclude",
     });
     if (!stream.getAudioTracks().length) {
       stream.getTracks().forEach(t => t.stop());
-      fail(self
-        ? "That share had no sound. Try again, choose \u201cThis tab\u201d and leave \u201cAlso share tab audio\u201d switched on. Firefox and Safari can't share tab audio; use Chrome or Edge."
-        : "That share had no sound. Try again, choose the Spotify tab (not a window), and switch on \u201cShare tab audio\u201d. Firefox and Safari can't share tab audio; use Chrome or Edge.", "No audio in capture");
+      fail("That share had no sound. Try again, choose \u201cThis tab\u201d and leave \u201cAlso share tab audio\u201d switched on. Firefox and Safari can't share tab audio; use Chrome or Edge.", "No audio in capture");
       return;
     }
-    useStream(stream, self ? "self" : "tab", self ? "Visualizing the player" : "Capturing tab audio");
+    useStream(stream, "self", "Visualizing the player");
   } catch (e) {
     if (e && e.name === "NotAllowedError" && window.isSecureContext && !inSandbox()) { toast("Capture cancelled"); return; }
     fail(explain(e, "tab capture"), "Tab capture failed");
@@ -473,114 +487,6 @@ async function startMic(deviceId) {
   }
 }
 
-function startFile(file) {
-  if (!file) return;
-  if (!/^audio\//.test(file.type) && !/\.(mp3|wav|ogg|oga|flac|m4a|aac|opus|webm)$/i.test(file.name)) {
-    errEl.textContent = "That file isn't audio. Try an MP3, WAV, OGG, FLAC or M4A."; toast("Not an audio file"); return;
-  }
-  ensureAudio(); stopAll();
-  if (!audioEl) {
-    audioEl = new Audio();
-    audioEl.loop = true;
-    elNode = actx.createMediaElementSource(audioEl);
-    elNode.connect(analyser);
-  }
-  if (audioEl.src) URL.revokeObjectURL(audioEl.src);
-  audioEl.src = URL.createObjectURL(file);
-  outGain.gain.value = 1;
-  audioEl.play().catch(() => { errEl.textContent = "The browser couldn't play that file."; });
-  mode = "file"; syncButtons(); dismissStart();
-  toast(file.name.replace(/\.[^.]+$/, ""));
-}
-
-/* A small generated techno loop so the visualizer has something to chew on with no input. */
-function makeDemo(ctx, dest) {
-  const bpm = 124, step = 60 / bpm / 4;
-  const master = ctx.createGain(); master.gain.value = 0.75;
-  const comp = ctx.createDynamicsCompressor();
-  comp.threshold.value = -14; comp.ratio.value = 4;
-  master.connect(comp).connect(dest);
-
-  const delay = ctx.createDelay(1); delay.delayTime.value = step * 3;
-  const fbk = ctx.createGain(); fbk.gain.value = 0.38;
-  const wet = ctx.createGain(); wet.gain.value = 0.45;
-  delay.connect(fbk).connect(delay); delay.connect(wet).connect(master);
-
-  const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-  const nd = noise.getChannelData(0);
-  for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-
-  const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
-  const chords = [[57, 60, 64, 69], [53, 57, 60, 65], [48, 52, 55, 60], [55, 59, 62, 67]];
-  const roots = [33, 29, 36, 31];
-
-  function env(g, t, a, peak, d) {
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(peak, t + a);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
-  }
-  function kick(t) {
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.13);
-    env(g, t, 0.002, 1.0, 0.42);
-    o.connect(g).connect(master); o.start(t); o.stop(t + 0.5);
-  }
-  function hit(t, type, f, q, peak, d) {
-    const s = ctx.createBufferSource(); s.buffer = noise;
-    const flt = ctx.createBiquadFilter(); flt.type = type; flt.frequency.value = f; flt.Q.value = q;
-    const g = ctx.createGain(); env(g, t, 0.001, peak, d);
-    s.connect(flt).connect(g).connect(master); s.start(t, Math.random() * 0.5); s.stop(t + d + 0.05);
-  }
-  function bass(t, m) {
-    const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-    o.type = "sawtooth"; o.frequency.value = mtof(m);
-    f.type = "lowpass"; f.Q.value = 8;
-    f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(140, t + step * 1.6);
-    env(g, t, 0.004, 0.32, step * 1.7);
-    o.connect(f).connect(g).connect(master); o.start(t); o.stop(t + step * 2);
-  }
-  function arp(t, m, cutoff) {
-    const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-    o.type = "square"; o.frequency.value = mtof(m);
-    f.type = "lowpass"; f.frequency.value = cutoff; f.Q.value = 6;
-    env(g, t, 0.003, 0.07, 0.14);
-    o.connect(f).connect(g); g.connect(master); g.connect(delay);
-    o.start(t); o.stop(t + 0.2);
-  }
-  function pad(t, notes, dur) {
-    const f = ctx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 1100;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.035, t + 0.6);
-    g.gain.setValueAtTime(0.035, t + dur - 0.4);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    f.connect(g).connect(master);
-    for (const m of notes) for (const det of [-9, 7]) {
-      const o = ctx.createOscillator(); o.type = "sawtooth"; o.frequency.value = mtof(m - 12); o.detune.value = det;
-      o.connect(f); o.start(t); o.stop(t + dur + 0.05);
-    }
-  }
-
-  let i = 0, next = ctx.currentTime + 0.08;
-  function play(i, t) {
-    const s = i % 16, bar = Math.floor(i / 16) % 4, section = Math.floor(i / 64) % 4;
-    const ch = chords[bar];
-    if (s % 4 === 0) kick(t);
-    if (s % 4 === 2) hit(t, "highpass", 8000, 0.7, 0.16, 0.12);          // open hat
-    else hit(t, "highpass", 9500, 0.7, 0.05, 0.03);                      // closed hat
-    if (section > 0 && (s === 4 || s === 12)) hit(t, "bandpass", 1400, 1.2, 0.5, 0.16);
-    if (s % 2 === 1 || s === 0) bass(t, roots[bar] + (s === 14 ? 12 : 0));
-    if (section !== 1) {
-      const cutoff = 900 + 2600 * (0.5 + 0.5 * Math.sin(i / 24));
-      arp(t, ch[(s * 3) % 4] + 12 * (s % 3 === 2 ? 1 : 0), cutoff);
-    }
-    if (s === 0) pad(t, ch, step * 16);
-  }
-  const timer = setInterval(() => {
-    while (next < ctx.currentTime + 0.15) { play(i, next); next += step; i++; }
-  }, 25);
-  return { stop() { clearInterval(timer); master.gain.setTargetAtTime(0, ctx.currentTime, 0.05); setTimeout(() => master.disconnect(), 400); } };
-}
 
 /* Band levels and beat detection. Levels are relative to a slow running average,
    so a quiet song and a loud song both drive the visuals the same amount. */
@@ -926,9 +832,7 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2200);
 }
 function syncButtons() {
-  $("bDemo").setAttribute("aria-pressed", mode === "demo");
   $("bMic").setAttribute("aria-pressed", mode === "mic");
-  $("bTab").setAttribute("aria-pressed", mode === "tab");
   $("spotViz").setAttribute("aria-pressed", mode === "self");
   $("bSpot").setAttribute("aria-pressed", !$("spot").hidden);
   if (mode !== "mic") $("devSel").hidden = true;
@@ -952,18 +856,29 @@ function toggleFull() {
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   else document.documentElement.requestFullscreen?.().catch(() => toast("Fullscreen isn't available here"));
 }
-function toggleDemo() { mode === "demo" ? stopAll() : startDemo(); }
 function toggleMic() { mode === "mic" ? stopAll() : startMic(); }
-function toggleTab() { mode === "tab" ? stopAll() : startTab(); }
 
 /* ------------------------------------------------------------------ *
- *  Spotify player: the official embed, loaded only when opened.
- *  The page can't read the embed's audio directly, so "Visualize"
- *  captures this tab's own sound.
+ *  Spotify player: log in with Spotify (OAuth PKCE, no server needed)
+ *  and play through the Web Playback SDK, which makes this page a
+ *  Spotify Connect device. The page can't read the player's audio
+ *  directly, so "Visualize" captures this tab's own sound.
  * ------------------------------------------------------------------ */
-const SPOT_DEFAULT = "spotify:playlist:37i9dQZF1DWWQRwui0ExPn";
-let spotCtl = null, spotLoading = false, spotUri = SPOT_DEFAULT;
-try { spotUri = localStorage.getItem("pd.spotify") || SPOT_DEFAULT; } catch (_) {}
+// Client ID of the app at developer.spotify.com/dashboard. It is public, not a secret.
+const SPOTIFY_CLIENT_ID = "";
+const SP_SCOPES = "streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state";
+const SP_REDIRECT = location.origin + location.pathname.replace(/index\.html$/, "");
+const sp = { token: null, refresh: null, expires: 0, player: null, deviceId: null, state: null, stateAt: 0, sdkLoading: false };
+const ls = {
+  get: k => { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} },
+  del: k => { try { localStorage.removeItem(k); } catch (_) {} },
+};
+const ss = {
+  get: k => { try { return sessionStorage.getItem(k); } catch (_) { return null; } },
+  set: (k, v) => { try { sessionStorage.setItem(k, v); } catch (_) {} },
+  del: k => { try { sessionStorage.removeItem(k); } catch (_) {} },
+};
 
 function parseSpotify(text) {
   const t = String(text || "").trim();
@@ -972,73 +887,237 @@ function parseSpotify(text) {
   m = t.match(/^https?:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?(track|album|playlist|episode|show|artist)\/([A-Za-z0-9]{22})/i);
   return m ? `spotify:${m[1].toLowerCase()}:${m[2]}` : null;
 }
-function spotNote(msg, bad) { const n = $("spotNote"); n.textContent = msg; n.classList.toggle("bad", !!bad); }
+function spotNote(msg, bad) { const n = $("spotNote"); n.textContent = msg || ""; n.classList.toggle("bad", !!bad); }
 
-function loadSpotifyApi() {
-  if (spotCtl || spotLoading) return;
-  spotLoading = true;
-  $("spotWait").hidden = false; $("spotWait").textContent = "Loading player\u2026";
+/* --- tokens --- */
+function loadTokens() { sp.token = ls.get("pd.sp.at"); sp.refresh = ls.get("pd.sp.rt"); sp.expires = +ls.get("pd.sp.exp") || 0; }
+function saveTokens(j) {
+  sp.token = j.access_token;
+  if (j.refresh_token) sp.refresh = j.refresh_token;
+  sp.expires = Date.now() + (j.expires_in - 60) * 1000;
+  ls.set("pd.sp.at", sp.token); ls.set("pd.sp.rt", sp.refresh || ""); ls.set("pd.sp.exp", String(sp.expires));
+}
+function clearTokens() {
+  sp.token = sp.refresh = null; sp.expires = 0;
+  ["pd.sp.at", "pd.sp.rt", "pd.sp.exp"].forEach(ls.del);
+}
+const loggedIn = () => !!(sp.refresh || (sp.token && Date.now() < sp.expires));
+
+const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+function randomString(n) { const a = new Uint8Array(n); crypto.getRandomValues(a); return b64url(a).slice(0, n); }
+
+async function spotLogin() {
+  if (!SPOTIFY_CLIENT_ID) { spotNote("Spotify login isn't set up yet: the page needs the Client ID of a Spotify developer app.", true); return; }
+  if (!window.isSecureContext || !crypto.subtle) { spotNote("Spotify login only works on a secure page (https, or http://127.0.0.1 for testing).", true); return; }
+  const verifier = randomString(64), state = randomString(16);
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  ss.set("pd.sp.v", verifier); ss.set("pd.sp.s", state);
+  location.assign("https://accounts.spotify.com/authorize?" + new URLSearchParams({
+    client_id: SPOTIFY_CLIENT_ID, response_type: "code", redirect_uri: SP_REDIRECT,
+    code_challenge_method: "S256", code_challenge: challenge, scope: SP_SCOPES, state,
+  }));
+}
+async function tokenRequest(params) {
+  const r = await fetch("https://accounts.spotify.com/api/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: SPOTIFY_CLIENT_ID, ...params }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error_description || j.error || `HTTP ${r.status}`), { code: j.error });
+  return j;
+}
+/* Back from Spotify's login page: swap the one-time code for tokens. */
+async function handleLoginRedirect() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has("code") && !q.has("error")) return false;
+  const code = q.get("code"), err = q.get("error"), state = q.get("state");
+  window.history.replaceState(null, "", SP_REDIRECT + location.hash);
+  const verifier = ss.get("pd.sp.v"), expected = ss.get("pd.sp.s");
+  ss.del("pd.sp.v"); ss.del("pd.sp.s");
+  if (err) { spotNote(err === "access_denied" ? "Login cancelled." : `Spotify login failed (${err}).`, err !== "access_denied"); return true; }
+  if (!verifier || state !== expected) { spotNote("That login link expired. Log in again.", true); return true; }
+  try {
+    saveTokens(await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: SP_REDIRECT, code_verifier: verifier }));
+  } catch (e) {
+    spotNote(`Spotify login failed: ${e.message}`, true);
+  }
+  return true;
+}
+let refreshing = null;
+async function getToken() {
+  if (sp.token && Date.now() < sp.expires) return sp.token;
+  if (!sp.refresh) throw new Error("not logged in");
+  refreshing = refreshing || tokenRequest({ grant_type: "refresh_token", refresh_token: sp.refresh })
+    .then(saveTokens)
+    .catch(e => { clearTokens(); renderSpot(); spotNote("Your Spotify login expired. Log in again.", true); throw e; })
+    .finally(() => { refreshing = null; });
+  await refreshing;
+  return sp.token;
+}
+async function spApi(method, path, body) {
+  const r = await fetch("https://api.spotify.com/v1" + path, {
+    method,
+    headers: { Authorization: "Bearer " + await getToken(), ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (r.status === 202 || r.status === 204) return null;
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw Object.assign(new Error(j?.error?.message || `HTTP ${r.status}`), { status: r.status, reason: j?.error?.reason });
+  return j;
+}
+function apiProblem(e) {
+  if (e.reason === "PREMIUM_REQUIRED" || e.status === 403 && /premium/i.test(e.message)) return "Playing in the browser needs Spotify Premium.";
+  if (e.status === 403) return "Spotify refused: is your account added under User Management in the developer app?";
+  if (e.status === 404) return "The player isn't ready yet. Wait a moment and try again.";
+  return `Spotify: ${e.message}`;
+}
+
+/* --- Web Playback SDK --- */
+function loadSdk() {
+  if (sp.player || sp.sdkLoading || !loggedIn()) return;
+  sp.sdkLoading = true;
+  spotNote("Connecting to Spotify\u2026");
   const giveUp = setTimeout(() => {
-    if (spotCtl) return;
-    spotLoading = false;
-    $("spotWait").textContent = "Spotify didn't load. An ad or tracker blocker may be stopping it; allow open.spotify.com and reopen the player.";
-  }, 15000);
-  window.onSpotifyIframeApiReady = api => {
-    clearTimeout(giveUp);
-    api.createController($("spotEmbed"), { uri: spotUri, width: "100%", height: 80 }, ctl => {
-      spotCtl = ctl;
-      ctl.addListener("ready", () => { $("spotWait").hidden = true; });
+    if (sp.deviceId) return;
+    spotNote("Spotify didn't connect. An ad or tracker blocker may be stopping sdk.scdn.co; allow it and reload.", true);
+  }, 20000);
+  window.onSpotifyWebPlaybackSDKReady = () => {
+    const player = new window.Spotify.Player({
+      name: "mDm@ Visualizer",
+      getOAuthToken: cb => { getToken().then(cb).catch(() => {}); },
+      volume: 0.8,
     });
+    player.addListener("ready", ({ device_id }) => {
+      clearTimeout(giveUp);
+      sp.deviceId = device_id;
+      spotNote("Connected. Press Play here, paste a link, or choose \u201cmDm@ Visualizer\u201d as a device in your Spotify app.");
+      renderSpot();
+    });
+    player.addListener("not_ready", () => { sp.deviceId = null; spotNote("Connection to Spotify lost. Reconnecting\u2026"); renderSpot(); });
+    player.addListener("player_state_changed", st => { sp.state = st; sp.stateAt = performance.now(); renderTrack(); });
+    player.addListener("initialization_error", ({ message }) => spotNote(`This browser can't play Spotify here (${message}). Try Chrome, Edge or Firefox on a computer.`, true));
+    player.addListener("authentication_error", () => { clearTokens(); renderSpot(); spotNote("Spotify didn't accept the login. Log in again.", true); });
+    player.addListener("account_error", () => spotNote("Playing in the browser needs Spotify Premium.", true));
+    player.addListener("playback_error", ({ message }) => spotNote(`Couldn't play that: ${message}`, true));
+    player.connect();
+    sp.player = player;
   };
   const sc = document.createElement("script");
-  sc.src = "https://open.spotify.com/embed/iframe-api/v1";
+  sc.src = "https://sdk.scdn.co/spotify-player.js";
   sc.async = true;
-  sc.onerror = () => { spotLoading = false; $("spotWait").textContent = "Couldn't reach Spotify. Check your connection and reopen the player."; };
+  sc.onerror = () => { clearTimeout(giveUp); sp.sdkLoading = false; spotNote("Couldn't reach Spotify. Check your connection, or allow sdk.scdn.co in your blocker.", true); };
   document.head.appendChild(sc);
 }
+
+async function playHere(uri) {
+  if (!sp.deviceId) { spotNote("Still connecting to Spotify. Try again in a moment."); return; }
+  try {
+    sp.player.activateElement?.();
+    if (uri) {
+      const kind = uri.split(":")[1];
+      await spApi("PUT", `/me/player/play?device_id=${encodeURIComponent(sp.deviceId)}`,
+        kind === "track" || kind === "episode" ? { uris: [uri] } : { context_uri: uri });
+    } else {
+      await spApi("PUT", "/me/player", { device_ids: [sp.deviceId], play: true });
+    }
+    spotNote("");
+  } catch (e) { spotNote(apiProblem(e), true); }
+}
+
+/* --- rendering --- */
+const fmt = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+function renderSpot() {
+  const inn = loggedIn();
+  $("spotLogin").hidden = inn;
+  $("spotPlayer").hidden = !inn;
+  $("spotOut").hidden = !inn;
+  $("spotViz").hidden = !inn;
+  $("spotLoginBtn").disabled = !SPOTIFY_CLIENT_ID;
+  if (!SPOTIFY_CLIENT_ID && !inn && !$("spotNote").textContent) spotNote("Spotify login isn't set up yet: the page needs the Client ID of a Spotify developer app.");
+  renderTrack();
+  syncButtons();
+}
+function renderTrack() {
+  const st = sp.state, tr = st?.track_window?.current_track;
+  $("spotHere").hidden = !!st || !sp.deviceId;
+  $("spotTrack").textContent = tr ? tr.name : (sp.deviceId ? "Not playing here yet" : "Connecting\u2026");
+  $("spotArtist").textContent = tr ? tr.artists.map(a => a.name).join(", ") : "Press Play here, or paste a link below";
+  const img = tr?.album?.images?.slice().sort((a, b) => (a.width || 0) - (b.width || 0)).find(i => (i.width || 300) >= 64) || tr?.album?.images?.[0];
+  const art = $("spotArt");
+  if (img && /^https:\/\//.test(img.url)) { if (art.src !== img.url) art.src = img.url; art.hidden = false; $("spotArtEmpty").hidden = true; }
+  else { art.hidden = true; $("spotArtEmpty").hidden = false; }
+  const playing = st && !st.paused;
+  $("spotPlayIcon").setAttribute("d", playing ? "M3 2h4v12H3zM9 2h4v12H9z" : "M4 2l10 6-10 6z");
+  $("spotPlay").setAttribute("aria-label", playing ? "Pause" : "Play");
+  tickSpot();
+}
+function tickSpot() {
+  const st = sp.state;
+  if (!st || !st.duration) { $("spotBar").style.width = "0"; $("spotTime").textContent = "0:00"; return; }
+  const pos = Math.min(st.duration, st.position + (st.paused ? 0 : performance.now() - sp.stateAt));
+  $("spotBar").style.width = (pos / st.duration * 100).toFixed(2) + "%";
+  $("spotTime").textContent = fmt(pos);
+}
+setInterval(() => { if (!$("spot").hidden) tickSpot(); }, 500);
+
 function openSpotify() {
-  $("spot").hidden = false; dismissStart(); loadSpotifyApi(); syncButtons();
+  $("spot").hidden = false; dismissStart(); renderSpot(); loadSdk();
 }
 function closeSpotify() {
-  if (spotCtl) { try { spotCtl.pause(); } catch (_) {} }
   if (mode === "self") stopAll();
   $("spot").hidden = true; syncButtons();
 }
 function toggleSpotify() { $("spot").hidden ? openSpotify() : closeSpotify(); }
+function spotLogout() {
+  try { sp.player?.disconnect(); } catch (_) {}
+  if (mode === "self") stopAll();
+  sp.player = null; sp.deviceId = null; sp.state = null; sp.sdkLoading = false;
+  clearTokens(); renderSpot(); spotNote("Logged out.");
+}
 function toggleSelfCapture() {
   if (mode === "self") { stopAll(); return; }
-  if (spotCtl) { try { spotCtl.resume(); } catch (_) {} }
-  startTab(true);
+  startTab();
 }
 function showError(msg) { $("bannerText").textContent = msg; $("banner").hidden = false; }
 $("bannerClose").onclick = () => { $("banner").hidden = true; };
 
-$("sDemo").onclick = startDemo;
 $("sMic").onclick = () => startMic();
-$("sTab").onclick = startTab;
-$("bTab").onclick = toggleTab;
 $("bSpot").onclick = toggleSpotify;
 $("sSpot").onclick = openSpotify;
 $("spotClose").onclick = closeSpotify;
 $("spotViz").onclick = toggleSelfCapture;
+$("spotLoginBtn").onclick = spotLogin;
+$("spotOut").onclick = spotLogout;
+$("spotHere").onclick = () => playHere();
+$("spotPlay").onclick = () => {
+  if (!sp.state) { playHere(); return; }
+  sp.player.activateElement?.();
+  sp.player.togglePlay();
+};
+$("spotPrev").onclick = () => sp.player?.previousTrack();
+$("spotNext").onclick = () => sp.player?.nextTrack();
 $("spotForm").addEventListener("submit", e => {
   e.preventDefault();
   const uri = parseSpotify($("spotUrl").value);
-  if (!uri) { spotNote("That isn't a Spotify link. Copy one from Spotify via Share \u203a Copy link, then paste it here.", true); return; }
-  spotUri = uri;
-  try { localStorage.setItem("pd.spotify", uri); } catch (_) {}
+  if (!uri) { spotNote("That isn't a Spotify link. In Spotify use Share \u203a Copy link, then paste it here.", true); return; }
   $("spotUrl").value = "";
-  spotNote("Loaded. Press play in the player, then Visualize.");
-  if (spotCtl) spotCtl.loadUri(uri); else loadSpotifyApi();
+  playHere(uri);
+});
+
+// Restore an earlier login, and finish one that just came back from Spotify.
+loadTokens();
+handleLoginRedirect().then(back => {
+  if (back && loggedIn()) openSpotify();
+  else if (back) { $("spot").hidden = false; dismissStart(); renderSpot(); }
+  else renderSpot();
 });
 $("devSel").onchange = e => startMic(e.target.value);
-$("bDemo").onclick = toggleDemo;
 $("bMic").onclick = toggleMic;
 $("bNext").onclick = () => nextPreset(performance.now());
 $("bAuto").onclick = () => { auto = !auto; syncButtons(); toast(auto ? "Auto-cycle on" : "Auto-cycle off"); };
 $("bCalm").onclick = () => { calm = !calm; syncButtons(); toast(calm ? "Calm mode on" : "Calm mode off"); };
 $("bFull").onclick = toggleFull;
-for (const id of ["fileStart", "fileHud"]) $(id).addEventListener("change", e => { startFile(e.target.files[0]); e.target.value = ""; });
 
 addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT" || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1058,13 +1137,6 @@ addEventListener("keydown", e => {
   }
 });
 
-// drag and drop a track anywhere
-const drop = $("drop");
-let dragDepth = 0;
-addEventListener("dragenter", e => { if ([...e.dataTransfer.types].includes("Files")) { dragDepth++; drop.hidden = false; e.preventDefault(); } });
-addEventListener("dragover", e => e.preventDefault());
-addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; drop.hidden = true; } });
-addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; drop.hidden = true; startFile(e.dataTransfer.files[0]); });
 
 syncButtons();
 setTimeout(poke, 50);

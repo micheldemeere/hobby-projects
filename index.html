@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ai.micheldemeere.nl</title>
+<meta name="description" content="Experimenten en hobbyprojecten van Michel de Meere, gebouwd met AI.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unica+One&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a narrow lab notebook column; each project is a row with a live preview on the left. */
+:root {
+  --bg: #f4f2fa;
+  --surface: #ffffff;
+  --ink: #17141f;
+  --muted: #5d5770;
+  --line: #dcd7ea;
+  --accent: #b0249a;
+  --accent-2: #0b8fa3;
+  --screen: #07060c;
+  --display: "Unica One", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0a11; --surface: #14121d; --ink: #ece8f7; --muted: #9a93b2; --line: #2a2638;
+    --accent: #ff5ad9; --accent-2: #3fe6ff; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0a11; --surface: #14121d; --ink: #ece8f7; --muted: #9a93b2; --line: #2a2638;
+  --accent: #ff5ad9; --accent-2: #3fe6ff; color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--bg); }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.6 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: max(48px, env(safe-area-inset-top, 0px)) max(40px, env(safe-area-inset-bottom, 0px));
+}
+.wrap { max-width: 46rem; margin: 0 auto; display: grid; gap: 56px; }
+
+header { display: grid; gap: 14px; }
+.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+h1 {
+  margin: 0; font: clamp(28px, 9vw, 76px)/.92 var(--display); letter-spacing: .03em; text-wrap: balance; overflow-wrap: anywhere;
+}
+h1 .dot { color: var(--accent); }
+.lede { margin: 0; max-width: 58ch; color: var(--muted); font-size: 17px; }
+
+section { display: grid; gap: 18px; }
+h2 { margin: 0; font: 500 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
+  display: flex; align-items: center; gap: 12px; }
+h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+.projects { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; }
+.project {
+  display: grid; grid-template-columns: 220px 1fr; gap: 22px; align-items: center;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 14px;
+  color: inherit; text-decoration: none; transition: border-color .2s, transform .2s;
+}
+.project:hover { border-color: var(--accent); }
+.project:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 3px; }
+.preview { width: 100%; max-width: 100%; aspect-ratio: 4 / 3; border-radius: 3px; background: var(--screen); display: block; }
+.info { display: grid; gap: 8px; min-width: 0; }
+.info h3 { margin: 0; font: 30px/1 var(--display); letter-spacing: .04em; text-wrap: balance; }
+.info p { margin: 0; color: var(--muted); }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 4px 0 0; padding: 0; }
+.tags li { font: 12px/1 var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 2px; padding: 5px 7px; }
+.go { font: 500 13px/1 var(--mono); color: var(--accent); margin-top: 6px; }
+.project:hover .go { text-decoration: underline; text-underline-offset: 3px; }
+
+footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid var(--line); padding-top: 18px; }
+
+@media (max-width: 560px) {
+  .project { grid-template-columns: 1fr; gap: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .project { transition: none; }
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <span class="eyebrow">Hobbyprojecten · gebouwd met AI</span>
+    <h1>ai<span class="dot">.</span>micheldemeere<span class="dot">.</span>nl</h1>
+    <p class="lede">Een plek voor experimenten van Michel de Meere: kleine dingen die ik samen met AI bouw, om te spelen, te leren en te kijken wat er kan.</p>
+  </header>
+
+  <section aria-labelledby="projects-title">
+    <h2 id="projects-title">Projecten</h2>
+    <ul class="projects">
+      <li>
+        <a class="project" href="visualizer/">
+          <canvas class="preview" id="preview" width="440" height="330" aria-hidden="true"></canvas>
+          <div class="info">
+            <h3>Phosphor Drift</h3>
+            <p>Een muziekvisualizer in de geest van de oude mediaspelers: elk beeld is het vorige, ingezoomd, gedraaid en verkleurd, met nieuwe golflijnen erbovenop.</p>
+            <ul class="tags">
+              <li>WebGL2</li>
+              <li>Web Audio</li>
+              <li>Microfoon · Spotify-tab · MP3</li>
+            </ul>
+            <span class="go">Open de visualizer →</span>
+          </div>
+        </a>
+      </li>
+    </ul>
+  </section>
+
+  <footer>
+    <span id="year"></span> · Michel de Meere
+  </footer>
+</main>
+
+<script>
+(() => {
+  document.getElementById("year").textContent = new Date().getFullYear();
+
+  // A tiny 2D take on the visualizer's feedback loop as the project's preview.
+  const c = document.getElementById("preview");
+  const x = c.getContext("2d");
+  if (!x) return;
+  const W = c.width, H = c.height, cx = W / 2, cy = H / 2;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  x.fillStyle = "#07060c"; x.fillRect(0, 0, W, H);
+
+  function frame(t) {
+    t /= 1000;
+    // feedback: redraw the last frame slightly zoomed and rotated, then fade it
+    x.save();
+    x.globalAlpha = 0.94;
+    x.translate(cx, cy); x.rotate(0.012); x.scale(1.025, 1.025); x.translate(-cx, -cy);
+    x.drawImage(c, 0, 0);
+    x.restore();
+    x.fillStyle = "rgba(7, 6, 12, 0.10)"; x.fillRect(0, 0, W, H);
+
+    // fresh waveform ring
+    x.globalCompositeOperation = "lighter";
+    x.lineWidth = 2;
+    for (let j = 0; j < 2; j++) {
+      x.strokeStyle = `hsl(${(t * 40 + j * 150) % 360} 100% 60%)`;
+      x.beginPath();
+      for (let k = 0; k <= 160; k++) {
+        const a = (k / 160) * Math.PI * 2;
+        const beat = Math.pow(Math.max(0, Math.sin(t * 4.1)), 8);
+        const r = 42 + j * 24 + 9 * Math.sin(a * (5 + j) + t * 3) * Math.sin(t * 1.3 + j) + beat * 14;
+        const px = cx + Math.cos(a + t * 0.4) * r, py = cy + Math.sin(a + t * 0.4) * r;
+        k ? x.lineTo(px, py) : x.moveTo(px, py);
+      }
+      x.stroke();
+    }
+    x.globalCompositeOperation = "source-over";
+    if (!still) requestAnimationFrame(frame);
+  }
+  if (still) { for (let i = 0; i < 40; i++) frame(2000 + i * 16); }
+  else requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

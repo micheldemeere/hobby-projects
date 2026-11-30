@@ -282,6 +282,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     { id: "goanime",  name: "GoAnime",       c: "#7a1fa2", home: "https://www.goanime.nl/" },
     { id: "pathe",    name: "Pathé Thuis",   c: "#a8861c", home: "https://www.pathe-thuis.nl/" },
     { id: "youtube",  name: "YouTube",       c: "#c00000", home: "https://www.youtube.com/",       search: q => `https://www.youtube.com/results?search_query=${q}` },
+    { id: "ziggo",    name: "Ziggo GO",      c: "#f48c00", home: "https://www.ziggogo.tv/" },
   ];
   const byId = Object.fromEntries(SERVICES.map(s => [s.id, s]));
 
@@ -300,6 +301,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     goanime:   { bg: "#5b1a99", fg: "#ffffff", font: "Montserrat", weight: 800, size: "26px" },
     pathe:     { bg: "#ffc426", fg: "#000000", font: "Montserrat", weight: 800, size: "22px" },
     youtube:   { bg: "#0f0f0f", fg: "#ffffff", font: "Montserrat", weight: 800, size: "24px", ls: "-.02em", mark: "#ff0000" },
+    ziggo:     { bg: "#f48c00", fg: "#ffffff", font: "Montserrat", weight: 800, size: "24px" },
   };
   const VARS = { bg: "--bg", fg: "--fg", font: "--font", size: "--size", ls: "--ls", tt: "--tt", fs: "--fs", weight: "--weight", inkBg: "--ink-bg", clip: "--clip", fill: "--fill" };
 
@@ -307,8 +309,13 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
   const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
   // Michel's subscriptions are the starting set; "Mijn diensten" changes it per browser.
-  const DEFAULT_MINE = ["netflix", "disney", "prime", "videoland", "hbo", "sky", "npo"];
+  const DEFAULT_MINE = ["netflix", "disney", "prime", "videoland", "hbo", "sky", "npo", "ziggo"];
   let mine = load("stream-mine", DEFAULT_MINE);
+  // Ziggo GO was added later: switch it on once for browsers that already saved their services.
+  if (!load("stream-ziggo-added", false)) {
+    if (!mine.includes("ziggo")) mine = [...mine, "ziggo"];
+    store("stream-mine", mine); store("stream-ziggo-added", true);
+  }
 
   const el = (tag, props = {}, kids = []) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
   const ext = { target: "_blank", rel: "noopener" };
@@ -410,7 +417,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   const PROVIDER_MATCH = {
     netflix: /netflix/i, disney: /disney/i, prime: /amazon prime|prime video/i, videoland: /videoland/i,
     hbo: /hbo|^max$/i, sky: /skyshowtime/i, npo: /npo/i, apple: /apple tv/i, crunchy: /crunchyroll/i,
-    goanime: /goanime/i, pathe: /path[eé]/i, youtube: /youtube premium/i,
+    goanime: /goanime/i, pathe: /path[eé]/i, youtube: /youtube premium/i, ziggo: /ziggo/i,
   };
   const onMine = names => myServices().filter(s => (names || []).some(n => PROVIDER_MATCH[s.id]?.test(n)));
   const onActive = names => activeServices().filter(s => (names || []).some(n => PROVIDER_MATCH[s.id]?.test(n)));
@@ -438,7 +445,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
 
   // Small square service mark: the real logo where we have one, otherwise a short brand-coloured label.
   // Wordmark-only logos (Prime Video) are unreadable this small, so those use text too.
-  const BADGE_TEXT = { disney: "D+", prime: "prime", videoland: "v", hbo: "HBO", sky: "S", npo: "NPO", goanime: "GA", pathe: "P" };
+  const BADGE_TEXT = { disney: "D+", prime: "prime", videoland: "v", hbo: "HBO", sky: "S", npo: "NPO", goanime: "GA", pathe: "P", ziggo: "Z" };
   function badge(s) {
     const look = LOOKS[s.id] || {};
     const b = el("span", { className: "badge", title: s.name, ariaHidden: "true" });   // the name is always given next to it or in a label

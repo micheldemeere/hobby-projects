@@ -4,6 +4,19 @@ A feedback-loop music visualizer in one HTML file (WebGL2), live at https://ai.m
 
 It listens through the microphone: the page asks for access as soon as it opens. Browsers keep audio paused until the first click or key press, so the page says "Click anywhere to start" until then.
 
+## How it picks the visuals
+
+- **Smooth morphing**: every few beats the picture starts melting into the next visualization, taking about four beats to do it, so it never stands still. Warp, line style, symmetry and colour all crossfade.
+- **Mood**: over the last ~8 seconds the page measures beats per second, loudness and bass/treble balance, and reads the music as *chill*, *groove* or *intense* (shown in the control bar). Each mood has its own set: chill gets slow liquid shapes, groove gets spirals and mandalas, intense gets the 3D worlds (Tube, Hyperspace, Cube Field, Grid World).
+- **Vocals**: when someone sings (pitched harmonics standing out in 250–3500 Hz), it switches to vocal shapes and adds a voice aura whose colour follows the pitch. The *vocals* tag shows when it's detected.
+
+## Effects
+
+- Warps: Tunnel, Spiral, Ripple, Petals, Vortex, Exhale, Fractal, Wormhole, Liquid, Mandala, Shatter, Hypno, Dive
+- Line styles: Scope, Halo, Lissajous, Spectrum, Starburst, Helix, Comet, Rings, Spirograph, Bloom, Fireflies, Mesh, and 3D: Tube, Grid World, Cube Field, Hyperspace, Knot
+- Symmetry: Mirror, Quad, Hex, Octo, Dodeca, Swing
+- Colour: Rainbow, Thermal, Acid, Neon
+
 ## Controls
 
 - **Click** anywhere on the picture: next visualization

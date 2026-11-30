@@ -57,11 +57,10 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .svc-filter button { display: inline-flex; align-items: center; gap: 7px; font: 600 13px/1 var(--body); border-radius: 999px; padding: 9px 14px; cursor: pointer;
   border: 1px solid var(--line); background: var(--surface); color: var(--muted); }
 .svc-filter button.kids::before { content: "★"; color: #ffb703; }
-.svc-filter button.kids[aria-pressed="true"] { background: #ffb703; color: #1b1300; }
-.svc-filter button.kids[aria-pressed="true"]::before { color: #1b1300; }
+.svc-filter button.kids[aria-pressed="true"]::before { color: currentColor; }
 .svc-filter button .badge { width: 20px; height: 20px; margin: -4px 0 -4px -8px; border-radius: 50%; }
 .svc-filter button:hover { border-color: var(--accent); color: var(--ink); }
-.svc-filter button[aria-pressed="true"] { background: var(--bg-on, var(--accent)); color: var(--fg-on, var(--accent-ink)); border-color: transparent; }
+.svc-filter button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }   /* one selected style for every filter */
 .sugg .none { grid-template-columns: 1fr; color: var(--muted); font-size: 14px; cursor: default; }
 .sugg .none:hover { background: none; }
 .combo { position: relative; flex: 1; min-width: 0; display: flex; }
@@ -316,21 +315,16 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   function renderFilterInto(box, withKids) {
     const s = myServices();
     box.hidden = s.length < 2;
-    const allOn = activeServices().length === s.length;
-    const chip = (label, on, onclick, look, svc) => {
+    const chip = (label, on, onclick, svc) => {
       const b = el("button", { type: "button", onclick }, svc ? [badge(svc), label] : [label]);
       b.setAttribute("aria-pressed", String(on));
-      if (look) { b.style.setProperty("--bg-on", look.bg); b.style.setProperty("--fg-on", look.fg); }
       return b;
     };
+    // Each service is switched on and off on its own; with none switched on you see all your services.
     box.replaceChildren(
       el("span", { className: "lbl", textContent: "Toon" }),
-      chip("Alle mijn diensten", allOn, () => setFilter([])),
-      ...s.map(x => chip(x.name, !allOn && filter.includes(x.id), () => {
-        // From "all", a tap shows only that service; after that, taps add or remove services.
-        const next = allOn ? [x.id] : filter.includes(x.id) ? filter.filter(i => i !== x.id) : [...filter, x.id];
-        setFilter(next.length === s.length ? [] : next);
-      }, { bg: (LOOKS[x.id] || {}).bg || x.c, fg: (LOOKS[x.id] || {}).fg || "#fff" }, x)),
+      ...s.map(x => chip(x.name, filter.includes(x.id), () =>
+        setFilter(filter.includes(x.id) ? filter.filter(i => i !== x.id) : [...filter, x.id]), x)),
       withKids ? Object.assign(chip("Voor kinderen", kids, () => setKids(!kids)), { className: "kids" }) : "",
     );
   }

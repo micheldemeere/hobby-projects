@@ -16,6 +16,8 @@ It listens through the microphone: the page asks for access as soon as it opens.
 - Line styles: Scope, Halo, Lissajous, Spectrum, Starburst, Helix, Comet, Rings, Spirograph, Bloom, Fireflies, Mesh, and 3D: Tube, Grid World, Cube Field, Hyperspace, Knot
 - Symmetry: Mirror, Quad, Hex, Octo, Dodeca, Swing
 - Colour: Rainbow, Thermal, Acid, Neon
+- Pixel effects over the whole picture: Mosaic (blocks that grow on the beat), LED (a wall of dots), 8-bit (few colours, dithered), Glitch (rows of blocks jumping sideways on the beat)
+- Pixel line styles: Pixel Rain, Sprites (random mirrored pixel creatures hopping on the beat), Pixel Burst, Blocks EQ
 
 ## Controls
 

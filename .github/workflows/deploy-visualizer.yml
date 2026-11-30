@@ -14,25 +14,32 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # Repository secrets (Settings > Secrets and variables > Actions):
-      #   FTP_SERVER    e.g. ftp.example.com
-      #   FTP_USERNAME
-      #   FTP_PASSWORD
+      #   FTP_SERVER, FTP_USERNAME, FTP_PASSWORD
       # Repository variables (same page, "Variables" tab):
-      #   FTP_SERVER_DIR  folder on the server, ending in a slash, e.g. public_html/visualizer/
-      #   FTP_PROTOCOL    ftps (default) or ftp
+      #   FTP_SERVER_DIR   required: folder on the server, e.g. httpdocs/visualizer/ (Plesk)
+      - name: Install lftp
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+
+      # lftp is used because Plesk's FTP server (ProFTPD) requires TLS session
+      # reuse on the data connection, which the Node-based FTP actions lack.
       - name: Upload to hosting
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
-          local-dir: ./visualizer/
-          server-dir: ${{ vars.FTP_SERVER_DIR || 'public_html/visualizer/' }}
-          exclude: |
-            **/.git*
-            **/.git*/**
-            README.md
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          LFTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_SERVER_DIR: ${{ vars.FTP_SERVER_DIR }}
+        run: |
+          if [ -z "$FTP_SERVER_DIR" ]; then
+            echo "::error::Set the repository variable FTP_SERVER_DIR to the web folder on the server, e.g. httpdocs/visualizer/"
+            exit 1
+          fi
+          lftp -c "
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set net:max-retries 2; set net:timeout 20; set net:reconnect-interval-base 5;
+            open --env-password -u \"$FTP_USERNAME\" \"$FTP_SERVER\";
+            mirror --reverse --verbose --no-perms --exclude-glob README.md --exclude-glob .git* ./visualizer/ \"$FTP_SERVER_DIR\";
+            bye"

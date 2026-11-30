@@ -6,9 +6,9 @@ require __DIR__ . '/_tmdb.php';
 start_api();
 
 $q = trim((string)($_GET['q'] ?? ''));
-if (mb_strlen($q) < 2 || mb_strlen($q) > 100) fail(400, 'Typ minstens 2 tekens.');
+if ($q === '' || mb_strlen($q) > 100) fail(400, 'Typ minstens 1 teken.');
 
-cached('suggest3|' . mb_strtolower($q), 3600 * 6, function () use ($q) {
+cached('suggest4|' . mb_strtolower($q), 3600 * 6, function () use ($q) {
     $out = [];
     foreach (search_with_providers($q) as $x) {
         if (!$x['stream']) continue;   // not streaming anywhere: never a suggestion

@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 const COUNTRY = 'NL';
 const LANG = 'nl-NL';
-const RATE_LIMIT = 120;         // requests per IP per 10 minutes, across all scripts
+const RATE_LIMIT = 400;         // requests per IP per 10 minutes, across all scripts (suggestions while typing count too)
 
 // Your services as Stream 1 knows them, matched to TMDB provider names.
 const SERVICE_MATCH = [

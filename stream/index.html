@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stream 1</title>
+<meta name="description" content="Eén startscherm voor al je streamingdiensten: zoek overal tegelijk, open een dienst met één tik en houd één kijklijst bij.">
+<meta name="theme-color" content="#0c0b10">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unica+One&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a TV-style home screen. Search on top, service tiles in a grid, then the watchlist. */
+:root {
+  --bg: #f3f2f7; --surface: #ffffff; --ink: #16151c; --muted: #5f5c6e; --line: #dddbe7;
+  --accent: #5b3df5; --accent-ink: #ffffff; --danger: #c2264b;
+  --display: "Unica One", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0c0b10; --surface: #17161e; --ink: #efedf7; --muted: #9c98b0; --line: #2a2835;
+    --accent: #8b74ff; --accent-ink: #0c0b10; --danger: #ff6b8b; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0c0b10; --surface: #17161e; --ink: #efedf7; --muted: #9c98b0; --line: #2a2835;
+  --accent: #8b74ff; --accent-ink: #0c0b10; --danger: #ff6b8b; color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--bg); }
+body {
+  margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: max(28px, env(safe-area-inset-top, 0px)) max(40px, env(safe-area-inset-bottom, 0px));
+}
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.wrap { max-width: 64rem; margin: 0 auto; display: grid; gap: 40px; }
+
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.back { font: 500 13px/1 var(--mono); color: var(--muted); text-decoration: none; }
+.back:hover { color: var(--accent); }
+h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing: .03em; }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 9px 14px; cursor: pointer; font: 500 14px/1 var(--body); }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+.search { display: flex; gap: 8px; }
+.search input { flex: 1; min-width: 0; font-size: 18px; padding: 14px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); }
+.results { display: flex; flex-wrap: wrap; gap: 8px; }
+.results a { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: var(--ink);
+  border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 8px 14px; font-size: 14px; }
+.results a:hover { border-color: var(--accent); }
+.results .dot { width: 10px; height: 10px; border-radius: 50%; }
+.results .jw { border-style: dashed; }
+
+section { display: grid; gap: 14px; }
+h2 { margin: 0; font: 500 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
+  display: flex; align-items: center; gap: 12px; }
+h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.hint { margin: 0; color: var(--muted); font-size: 14px; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.tile { position: relative; aspect-ratio: 16 / 10; border-radius: 10px; display: flex; align-items: flex-end; padding: 14px;
+  color: #fff; text-decoration: none; overflow: hidden; background: var(--c); box-shadow: inset 0 -60px 60px -30px rgba(0,0,0,.45);
+  transition: transform .15s; }
+.tile:hover, .tile:focus-visible { transform: translateY(-2px); }
+.tile .name { font: 24px/1 var(--display); letter-spacing: .04em; text-shadow: 0 1px 2px rgba(0,0,0,.4); }
+.tile .mark { position: absolute; top: 10px; right: 12px; font: 48px/1 var(--display); opacity: .28; }
+
+dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); padding: 0; width: min(560px, calc(100vw - 32px)); }
+dialog::backdrop { background: rgba(0,0,0,.5); }
+.dlg { display: grid; gap: 16px; padding: 20px; }
+.dlg h3 { margin: 0; font: 28px/1 var(--display); letter-spacing: .04em; }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.checks label { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; cursor: pointer; }
+.checks input { width: 18px; height: 18px; accent-color: var(--accent); }
+.dlg-foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+.add { display: grid; grid-template-columns: 2fr 1fr auto; gap: 8px; }
+.add input, .add select { min-width: 0; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.item { display: grid; grid-template-columns: auto 1fr auto auto; gap: 12px; align-items: center;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.item .bar { width: 6px; align-self: stretch; border-radius: 3px; background: var(--c); }
+.item .title { font-weight: 500; overflow-wrap: anywhere; }
+.item .svc { font: 12px/1.2 var(--mono); color: var(--muted); }
+.item a, .item button { font: 500 13px/1 var(--mono); text-decoration: none; color: var(--accent); background: none; border: 0; cursor: pointer; padding: 8px 4px; }
+.item button.del { color: var(--muted); }
+.item button.del:hover { color: var(--danger); }
+.empty { color: var(--muted); font-size: 14px; border: 1px dashed var(--line); border-radius: 8px; padding: 16px; margin: 0; }
+
+footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+@media (max-width: 560px) {
+  .tiles { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .tile .name { font-size: 20px; }
+  .add { grid-template-columns: 1fr; }
+  .item { gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .tile { transition: none; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="top">
+    <a class="back" href="../">← ai.micheldemeere.nl</a>
+    <button class="btn" id="edit" type="button">Mijn diensten</button>
+  </div>
+
+  <header>
+    <h1>Stream 1</h1>
+  </header>
+
+  <section aria-labelledby="search-title">
+    <h2 id="search-title">Zoeken</h2>
+    <form class="search" id="search" role="search">
+      <input id="q" type="search" placeholder="Zoek een film of serie…" autocomplete="off" aria-label="Zoek een film of serie">
+      <button class="btn primary" type="submit">Zoek</button>
+    </form>
+    <div class="results" id="results" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="svc-title">
+    <h2 id="svc-title">Mijn diensten</h2>
+    <div class="tiles" id="tiles"></div>
+    <p class="empty" id="no-svc" hidden>Je hebt nog geen diensten gekozen. Kies via <b>Mijn diensten</b> waar je lid van bent.</p>
+  </section>
+
+  <section aria-labelledby="list-title">
+    <h2 id="list-title">Kijklijst</h2>
+    <form class="add" id="add">
+      <input id="add-title" placeholder="Titel, bijv. Dragon Ball Z Kai" aria-label="Titel" required>
+      <select id="add-svc" aria-label="Dienst"></select>
+      <button class="btn primary" type="submit">Toevoegen</button>
+    </form>
+    <ul class="list" id="list"></ul>
+    <p class="empty" id="no-list" hidden>Je kijklijst is leeg. Voeg hierboven iets toe; met één tik open je het daarna op de juiste dienst.</p>
+    <p class="hint">Je keuzes en kijklijst worden alleen in deze browser bewaard. Inloggen doe je bij de diensten zelf.</p>
+  </section>
+
+  <footer>Startscherm dat doorlinkt naar je eigen abonnementen; niet verbonden aan een van de diensten. <span id="year"></span> · Michel de Meere</footer>
+</main>
+
+<dialog id="dlg" aria-labelledby="dlg-title">
+  <form method="dialog" class="dlg">
+    <h3 id="dlg-title">Waar ben je lid van?</h3>
+    <div class="checks" id="checks"></div>
+    <div class="dlg-foot">
+      <button class="btn primary" value="ok">Klaar</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+(() => {
+  document.getElementById("year").textContent = new Date().getFullYear();
+
+  // Services available in NL. `search` builds a search link where the service supports one; otherwise we open its home page.
+  const SERVICES = [
+    { id: "netflix",  name: "Netflix",       c: "#b20710", home: "https://www.netflix.com/browse", search: q => `https://www.netflix.com/search?q=${q}` },
+    { id: "disney",   name: "Disney+",       c: "#0e3a8a", home: "https://www.disneyplus.com/",    search: q => `https://www.disneyplus.com/search?q=${q}` },
+    { id: "prime",    name: "Prime Video",   c: "#0f79af", home: "https://www.primevideo.com/",    search: q => `https://www.primevideo.com/search?phrase=${q}` },
+    { id: "videoland",name: "Videoland",     c: "#c4122f", home: "https://v2.videoland.com/",         search: q => `https://v2.videoland.com/zoeken?query=${q}` },
+    { id: "hbo",      name: "HBO Max",       c: "#3b1a8f", home: "https://www.hbomax.com/",          search: q => `https://www.hbomax.com/search/result?q=${q}` },
+    { id: "sky",      name: "SkyShowtime",   c: "#1c2a6b", home: "https://www.skyshowtime.com/",     searchPage: "https://www.skyshowtime.com/watch/search" },
+    { id: "apple",    name: "Apple TV+",     c: "#2b2b2e", home: "https://tv.apple.com/nl",        search: q => `https://tv.apple.com/nl/search?term=${q}` },
+    { id: "npo",      name: "NPO Plus",      c: "#e2600b", home: "https://npo.nl/start",           search: q => `https://npo.nl/zoeken?q=${q}&searchType=npo` },
+    { id: "crunchy",  name: "Crunchyroll",   c: "#d4560a", home: "https://www.crunchyroll.com/",   search: q => `https://www.crunchyroll.com/search?q=${q}` },
+    { id: "goanime",  name: "GoAnime",       c: "#7a1fa2", home: "https://www.goanime.nl/" },
+    { id: "pathe",    name: "Pathé Thuis",   c: "#a8861c", home: "https://www.pathe-thuis.nl/" },
+    { id: "youtube",  name: "YouTube",       c: "#c00000", home: "https://www.youtube.com/",       search: q => `https://www.youtube.com/results?search_query=${q}` },
+  ];
+  const byId = Object.fromEntries(SERVICES.map(s => [s.id, s]));
+
+  // Per-viewer storage; can be unavailable (private mode), so every access is guarded.
+  const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
+  const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  // Michel's subscriptions are the starting set; "Mijn diensten" changes it per browser.
+  const DEFAULT_MINE = ["netflix", "disney", "prime", "videoland", "hbo", "sky", "npo"];
+  let mine = load("stream-mine", DEFAULT_MINE);
+  let list = load("stream-list", []);
+
+  const el = (tag, props = {}, kids = []) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+  const ext = { target: "_blank", rel: "noopener" };
+  const myServices = () => SERVICES.filter(s => (mine || []).includes(s.id));
+
+  function renderTiles() {
+    const s = myServices();
+    document.getElementById("tiles").replaceChildren(...s.map(x => {
+      const a = el("a", { className: "tile", href: x.home, ...ext, ariaLabel: `Open ${x.name}` },
+        [el("span", { className: "mark", textContent: x.name[0] }), el("span", { className: "name", textContent: x.name })]);
+      a.style.setProperty("--c", x.c);
+      return a;
+    }));
+    document.getElementById("no-svc").hidden = s.length > 0;
+    const sel = document.getElementById("add-svc");
+    sel.replaceChildren(...s.map(x => el("option", { value: x.id, textContent: x.name })), el("option", { value: "", textContent: "Weet ik nog niet" }));
+  }
+
+  function renderResults(raw) {
+    const box = document.getElementById("results");
+    if (!raw) { box.replaceChildren(); return; }
+    const q = encodeURIComponent(raw);
+    const links = myServices().map(s => {
+      const a = el("a", { href: s.search ? s.search(q) : (s.searchPage || s.home), ...ext },
+        [el("span", { className: "dot" }), s.search ? s.name : s.searchPage ? `${s.name} (zoekpagina)` : `${s.name} (open)`]);
+      a.firstChild.style.background = s.c;
+      return a;
+    });
+    links.push(el("a", { className: "jw", href: `https://www.justwatch.com/nl/zoeken?q=${q}`, ...ext, textContent: "Waar staat het? (JustWatch)" }));
+    box.replaceChildren(...links);
+  }
+
+  function renderList() {
+    document.getElementById("list").replaceChildren(...list.map((it, i) => {
+      const s = byId[it.svc];
+      const q = encodeURIComponent(it.title);
+      const href = s ? (s.search ? s.search(q) : (s.searchPage || s.home)) : `https://www.justwatch.com/nl/zoeken?q=${q}`;
+      const bar = el("span", { className: "bar" }); bar.style.setProperty("--c", s ? s.c : "var(--line)");
+      return el("li", { className: "item" }, [
+        bar,
+        el("div", {}, [el("div", { className: "title", textContent: it.title }), el("div", { className: "svc", textContent: s ? s.name : "Dienst onbekend" })]),
+        el("a", { href, ...ext, textContent: s ? "Kijk →" : "Zoek →" }),
+        el("button", { className: "del", type: "button", textContent: "✕", ariaLabel: `Verwijder ${it.title}`,
+          onclick() { list.splice(i, 1); store("stream-list", list); renderList(); } }),
+      ]);
+    }));
+    document.getElementById("no-list").hidden = list.length > 0;
+  }
+
+  // Choosing services
+  const dlg = document.getElementById("dlg");
+  function openPicker() {
+    document.getElementById("checks").replaceChildren(...SERVICES.map(s => el("label", {}, [
+      el("input", { type: "checkbox", value: s.id, checked: (mine || []).includes(s.id) }), s.name,
+    ])));
+    dlg.showModal();
+  }
+  dlg.addEventListener("close", () => {
+    mine = [...dlg.querySelectorAll("input:checked")].map(i => i.value);
+    store("stream-mine", mine);
+    renderTiles(); renderResults(document.getElementById("q").value.trim()); renderList();
+  });
+  document.getElementById("edit").addEventListener("click", openPicker);
+
+  document.getElementById("search").addEventListener("submit", e => {
+    e.preventDefault(); renderResults(document.getElementById("q").value.trim());
+  });
+  document.getElementById("add").addEventListener("submit", e => {
+    e.preventDefault();
+    const t = document.getElementById("add-title");
+    if (!t.value.trim()) return;
+    list.unshift({ title: t.value.trim(), svc: document.getElementById("add-svc").value });
+    store("stream-list", list); t.value = ""; renderList();
+  });
+
+  renderTiles(); renderList();
+})();
+</script>
+</body>
+</html>

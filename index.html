@@ -109,6 +109,21 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
           </div>
         </a>
       </li>
+      <li>
+        <a class="project" href="stream/">
+          <canvas class="preview" id="preview-stream" width="440" height="330" aria-hidden="true"></canvas>
+          <div class="info">
+            <h3>Stream 1</h3>
+            <p>Eén startscherm voor alle streamingdiensten waar ik lid van ben: zoek een titel op al mijn diensten tegelijk, open een dienst met één tik en houd één kijklijst bij.</p>
+            <ul class="tags">
+              <li>Startscherm</li>
+              <li>Zoeken</li>
+              <li>Kijklijst</li>
+            </ul>
+            <span class="go">Open Stream 1 →</span>
+          </div>
+        </a>
+      </li>
     </ul>
   </section>
 
@@ -159,6 +174,35 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   }
   if (still) { for (let i = 0; i < 40; i++) frame(2000 + i * 16); }
   else requestAnimationFrame(frame);
+})();
+
+(() => {
+  // Streaming preview: a wall of coloured tiles that slowly drifts, one lighting up at a time.
+  const c = document.getElementById("preview-stream");
+  const x = c && c.getContext("2d");
+  if (!x) return;
+  const W = c.width, H = c.height;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const cols = ["#b20710", "#0e3a8a", "#0f79af", "#c4122f", "#3b1a8f", "#e2600b", "#d4560a", "#7a1fa2"];
+  const tw = 96, th = 60, gap = 12;
+  function frame(t) {
+    t /= 1000;
+    x.fillStyle = "#0c0b10"; x.fillRect(0, 0, W, H);
+    const off = (t * 18) % (tw + gap), hot = Math.floor(t * 0.8) % 15;
+    let i = 0;
+    for (let r = 0; r < 5; r++) {
+      for (let k = -1; k < 5; k++, i++) {
+        const px = k * (tw + gap) + (r % 2 ? off : -off) + 18, py = r * (th + gap) - 20;
+        x.globalAlpha = i % 15 === hot ? 1 : 0.55;
+        x.fillStyle = cols[(i * 3 + r) % cols.length];
+        x.beginPath(); x.roundRect(px, py, tw, th, 8); x.fill();
+      }
+    }
+    x.globalAlpha = 1;
+    if (!still) requestAnimationFrame(frame);
+  }
+  frame(still ? 3000 : 0);
+  if (!still) requestAnimationFrame(frame);
 })();
 </script>
 </body>

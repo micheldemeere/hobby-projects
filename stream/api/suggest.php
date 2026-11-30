@@ -1,8 +1,9 @@
 <?php
 // Stream 1 suggestions while typing: ?q=  &services=netflix,disney,...
-// Returns matching films/series with where they stream, most popular first, so the page can suggest
-// only titles on your own services. For one or two letters it also takes every title starting with
-// them from the most popular titles on your services. See _tmdb.php for key handling and security.
+// Returns matching films/series with where they stream, most popular first, so the page can suggest only
+// titles on your own services. Matches come from TMDB's search and from the most popular titles on your
+// services; one or two letters must start the title, longer input must start words in it (suggest_match).
+// See _tmdb.php for key handling and security.
 declare(strict_types=1);
 require __DIR__ . '/_tmdb.php';
 start_api();
@@ -10,24 +11,15 @@ start_api();
 $q = trim((string)($_GET['q'] ?? ''));
 if ($q === '' || mb_strlen($q) > 100) fail(400, 'Typ minstens 1 teken.');
 $services = requested_services();
-$short = mb_strlen($q) <= 2;
 
-cached('suggest5|' . mb_strtolower($q) . '|' . ($short ? implode(',', $services) : ''), 3600 * 6, function () use ($q, $services, $short) {
+cached('suggest6|' . mb_strtolower($q) . '|' . implode(',', $services), 3600 * 6, function () use ($q, $services) {
     $rows = [];   // key => [tmdb row, stream names]
     foreach (search_with_providers($q) as $x) {
-        $r = $x['r'];
-        // For one or two letters only titles that start with them, so the list is "everything with S…".
-        if ($short && !starts_with_letters((string)($r['title'] ?? $r['name'] ?? ''), $q)
-                   && !starts_with_letters((string)($r['original_title'] ?? $r['original_name'] ?? ''), $q)) continue;
-        $rows[$r['media_type'] . $r['id']] = [$r, $x['stream']];
+        if (suggest_match($x['r'], $q)) $rows[$x['r']['media_type'] . $x['r']['id']] = [$x['r'], $x['stream']];
     }
-
-    if ($short && $services) {
-        // Everything starting with these letters among the popular titles on your services.
-        $hits = array_values(array_filter(popular_pool($services), fn($r) =>
-            starts_with_letters((string)($r['title'] ?? $r['name'] ?? ''), $q)
-            || starts_with_letters((string)($r['original_title'] ?? $r['original_name'] ?? ''), $q)));
-        $hits = array_values(array_filter($hits, fn($r) => !isset($rows[$r['media_type'] . $r['id']])));
+    if ($services) {
+        // Matching titles among the popular ones on your services, so popular titles are never missed.
+        $hits = array_values(array_filter(popular_pool($services), fn($r) => suggest_match($r, $q) && !isset($rows[$r['media_type'] . $r['id']])));
         usort($hits, fn($a, $b) => ($b['popularity'] ?? 0) <=> ($a['popularity'] ?? 0));
         $hits = array_slice($hits, 0, 30);
         $reqs = [];

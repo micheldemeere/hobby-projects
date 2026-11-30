@@ -329,9 +329,9 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       setFilter([]);
     } });
     box.replaceChildren(
+      withKids ? Object.assign(chip("Voor kinderen", kids, () => setKids(!kids)), { className: "kids" }) : "",
       ...s.map(x => chip(x.name, filter.includes(x.id), () =>
         setFilter(filter.includes(x.id) ? filter.filter(i => i !== x.id) : [...filter, x.id]), x)),
-      withKids ? Object.assign(chip("Voor kinderen", kids, () => setKids(!kids)), { className: "kids" }) : "",
       anyOn ? clear : "",
     );
   }

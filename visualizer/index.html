@@ -48,6 +48,9 @@ body.ui-on .hud > * { pointer-events: auto; }
 .hud button:hover, .hud label.btn:hover { border-color: var(--cool); }
 .hud button[aria-pressed="true"] { border-color: var(--hot); color: #fff; box-shadow: inset 0 0 0 1px var(--hot); }
 .hud button:focus-visible, .hud select:focus-visible { outline: 2px solid var(--cool); outline-offset: 2px; }
+.mood { font: 600 10px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim);
+  border: 1px solid var(--edge); border-radius: 10px; padding: 5px 8px; }
+.mood.vocal { color: var(--hot); border-color: var(--hot); }
 .meter { display: flex; gap: 3px; align-items: flex-end; height: 26px; padding: 0 4px; }
 .meter i { width: 5px; background: var(--cool); border-radius: 1px; height: 2px; transition: height .05s linear; }
 .meter i:nth-child(1) { background: var(--hot); }
@@ -101,6 +104,8 @@ body.ui-on .keys { opacity: 1; }
   <button id="bCalm" type="button" aria-pressed="false">Calm mode</button>
   <button id="bFull" type="button">Fullscreen</button>
   <div class="meter" aria-hidden="true"><i></i><i></i><i></i></div>
+  <span class="mood" id="mood" title="Mood the music is read as; it picks the visuals">chill</span>
+  <span class="mood vocal" id="vocal" title="Singing detected" hidden>vocals</span>
 </div>
 
 
@@ -133,33 +138,66 @@ const WARP = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uPrev, uWave;
-uniform float uTime, uBass, uMid, uTreb, uBeat, uZoom, uRot, uWarp, uDecay, uHue, uAspect, uMode, uDrift, uWaveGain;
+uniform float uTime, uBass, uMid, uTreb, uBeat, uZoom, uRot, uWarp, uDecay, uHue, uAspect, uDrift, uWaveGain;
+uniform float uModeA, uModeB, uMix;   // two warp modes, blended while one turns into the next
 vec3 hueShift(vec3 c, float h){
   const vec3 k = vec3(0.57735);
   float ca = cos(h);
   return c * ca + cross(k, c) * sin(h) + k * dot(k, c) * (1.0 - ca);
 }
 mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
-void main(){
-  vec2 p = vUv - 0.5; p.x *= uAspect;
+float hash(vec2 g){ return fract(sin(dot(g, vec2(12.9898, 78.233))) * 43758.5453); }
+
+// Where each pixel looks in the previous frame, per warp mode.
+vec2 warpMode(vec2 p, int m){
   float r = length(p);
   float a = atan(p.y, p.x);
-  int m = int(uMode + 0.5);
   float zoom = uZoom, ang = uRot;
-  if (m == 1) {            // spiral: rotation grows toward the centre
+  if (m == 1) {            // Spiral: rotation grows toward the centre
     ang += 0.025 * sin(r * 8.0 - uTime) + uWarp * 0.03 / (r + 0.25);
-  } else if (m == 2) {     // ripple: concentric waves push pixels in and out
+  } else if (m == 2) {     // Ripple: concentric waves push pixels in and out
     p += normalize(p + 1e-5) * sin(r * 34.0 - uTime * 4.0) * 0.0035 * (1.0 + uBass * 2.0);
-  } else if (m == 3) {     // petals: angular zoom
+  } else if (m == 3) {     // Petals: angular zoom
     zoom += 0.035 * sin(a * 6.0 + uTime * 0.8) * (0.6 + uMid);
-  } else if (m == 4) {     // vortex: fast sink in the middle, slow at the edges
+  } else if (m == 4) {     // Vortex: fast sink in the middle, slow at the edges
     zoom = mix(0.88, 1.01, smoothstep(0.0, 0.75, r)) + (uZoom - 0.97);
     ang += 0.06 * (1.0 - r);
-  } else if (m == 5) {     // tunnel out: zoom away from the viewer, mirrored edges fold back in
+  } else if (m == 5) {     // Exhale: zoom away from the viewer, mirrored edges fold back in
     zoom = 2.0 - uZoom;
     ang -= uRot * 0.5;
+  } else if (m == 6) {     // Fractal: fold space into a turning wedge, so trails repeat inside themselves
+    float seg = 6.2831853 / 5.0;
+    float aa = mod(a + uTime * 0.12, seg); aa = abs(aa - seg * 0.5);
+    p = vec2(cos(aa), sin(aa)) * r;
+    zoom = uZoom * 0.985; ang += 0.02 + uBass * 0.01;
+  } else if (m == 7) {     // Wormhole: bend radius and angle like a complex power, an endless spiral
+    float rr = pow(r + 1e-4, 1.0 + 0.07 * sin(uTime * 0.3) + uBass * 0.02);
+    float aa = a * (1.0 + 0.025 * sin(uTime * 0.21)) + 0.03;
+    p = vec2(cos(aa), sin(aa)) * rr;
+  } else if (m == 8) {     // Liquid: a slow flow field, like ink in water
+    vec2 q = p * 3.0;
+    vec2 f = vec2(sin(q.y * 1.7 + uTime * 0.7) + sin(q.y * 3.1 - uTime + q.x),
+                  cos(q.x * 1.9 - uTime * 0.6) + cos(q.x * 2.7 + uTime * 0.9 - q.y));
+    p += f * 0.006 * (1.0 + uMid);
+    zoom = mix(uZoom, 1.0, 0.5);
+  } else if (m == 9) {     // Mandala: neighbouring rings turn in opposite directions
+    ang += 0.03 * sign(sin(r * 18.0 - uTime * 1.5)) * (0.6 + uBass * 0.5);
+  } else if (m == 10) {    // Shatter: every tile of the screen spins around its own centre
+    vec2 g = floor(p * 6.0), c = (g + 0.5) / 6.0;
+    p = c + rot((hash(g) - 0.5) * 0.09 * (1.0 + uBass)) * (p - c) * 0.99;
+  } else if (m == 11) {    // Hypno: zoom pulses travel outward in rings
+    zoom += 0.03 * sin(r * 12.0 - uTime * 3.0) * (0.7 + uBass * 0.6);
+    ang += 0.012 * sin(uTime * 0.5);
+  } else if (m == 12) {    // Dive: the middle rushes toward you much faster than the edges
+    zoom = mix(0.86, 0.99, smoothstep(0.0, 0.7, r)) - uBass * 0.01;
+    ang = uRot * 0.3;
   }
-  p = rot(ang) * p * zoom;
+  return rot(ang) * p * zoom;
+}
+
+void main(){
+  vec2 p0 = vUv - 0.5; p0.x *= uAspect;
+  vec2 p = mix(warpMode(p0, int(uModeA + 0.5)), warpMode(p0, int(uModeB + 0.5)), uMix);
   p += uWarp * 0.006 * vec2(sin(p.y * 9.0 + uTime * 1.3), cos(p.x * 7.0 - uTime * 1.1));
   p += uDrift * 0.002 * vec2(cos(uTime * 0.31), sin(uTime * 0.23));
   vec2 q = vec2(p.x / uAspect, p.y) + 0.5;
@@ -178,25 +216,56 @@ const SHOW = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D uTex;
-uniform float uSym, uAspect, uTime, uAberr, uGlow;
-void main(){
-  vec2 p = vUv - 0.5;
-  int s = int(uSym + 0.5);
+uniform float uAspect, uTime, uAberr, uGlow, uBeat;
+uniform float uSymA, uSymB, uColA, uColB, uMix;   // symmetry and colour mode, blended between two presets
+vec3 hueShift(vec3 c, float h){
+  const vec3 k = vec3(0.57735);
+  float ca = cos(h);
+  return c * ca + cross(k, c) * sin(h) + k * dot(k, c) * (1.0 - ca);
+}
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+
+vec2 symmetry(vec2 p, int s){
   if (s == 1) { p.x = abs(p.x); }
   else if (s == 2) { p = abs(p); }
-  else if (s >= 3) {
-    float n = s == 3 ? 6.0 : 8.0;
+  else if (s >= 3 && s <= 5) {              // 6-, 8- and 12-fold kaleidoscope
+    float n = s == 3 ? 6.0 : (s == 4 ? 8.0 : 12.0);
     p.x *= uAspect;
     float r = length(p), a = atan(p.y, p.x) + uTime * 0.05;
     float seg = 6.2831853 / n;
     a = mod(a, seg); a = abs(a - seg * 0.5);
     p = vec2(cos(a), sin(a)) * r; p.x /= uAspect;
+  } else if (s == 6) {                      // a mirror whose axis slowly turns
+    p.x *= uAspect;
+    p = rot(uTime * 0.1) * p; p.x = abs(p.x); p = rot(-uTime * 0.1) * p;
+    p.x /= uAspect;
   }
-  vec2 uv = p + 0.5;
+  return p;
+}
+vec3 look(int s){
+  vec2 uv = symmetry(vUv - 0.5, s) + 0.5;
   vec2 d = (uv - 0.5) * uAberr;
-  vec3 c = vec3(texture(uTex, uv + d).r, texture(uTex, uv).g, texture(uTex, uv - d).b);
-  c += c * c * uGlow;
+  return vec3(texture(uTex, uv + d).r, texture(uTex, uv).g, texture(uTex, uv - d).b);
+}
+vec3 colorMode(vec3 c, int m, vec2 v){
+  float lum = dot(c, vec3(0.299, 0.587, 0.114));
+  if (m == 1) {                // Rainbow: hue rings flow outward from the centre
+    return hueShift(c, length(v) * 9.0 - uTime * 1.6);
+  } else if (m == 2) {         // Thermal: brightness mapped onto a drifting cosine palette
+    vec3 pal = 0.5 + 0.5 * cos(6.2831853 * (lum * 1.3 + vec3(0.0, 0.33, 0.67) + uTime * 0.04));
+    return pal * smoothstep(0.02, 0.5, lum) * 1.15;
+  } else if (m == 3) {         // Acid: colours folded through a sine, oil-on-water bands
+    return abs(sin(c * 4.7 + uTime * 0.25 + vec3(0.0, 1.0, 2.0))) * smoothstep(0.0, 0.25, lum);
+  } else if (m == 4) {         // Neon: posterised into flat bands that cycle through hues
+    return hueShift(floor(c * 4.0 + 0.5) / 4.0, uTime * 0.3 + lum * 2.0);
+  }
+  return c;
+}
+void main(){
   vec2 v = vUv - 0.5;
+  vec3 a = look(int(uSymA + 0.5)), b = look(int(uSymB + 0.5));
+  vec3 c = mix(colorMode(a, int(uColA + 0.5), v), colorMode(b, int(uColB + 0.5), v), uMix);
+  c += c * c * uGlow;
   c *= 1.0 - dot(v, v) * 0.9;
   o = vec4(c, 1.0);
 }`;
@@ -461,44 +530,127 @@ function analyse(now) {
   if (bands.bassRel > 1.28 && b > 0.18 && now - lastBeat > 280) {
     lastBeat = now; bands.beat = 1; onBeat(now);
   }
+  trackMood(now, b, m, t);
+  trackVoice(now, binHz);
   return true;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Vocals: singing sits mostly in 250-3500 Hz and is tonal: its harmonics
+ *  stand out as sharp peaks above their neighbours, while drums and noise
+ *  in that range give a smooth spectrum. "Peakiness" measures exactly that.
+ * ------------------------------------------------------------------ */
+const voice = { level: 0, tonal: 0, active: false, amt: 0, hue: 200, since: 0, changed: 0 };
+function trackVoice(now, binHz) {
+  const lo = Math.round(250 / binHz), hi = Math.round(3500 / binHz);
+  let sum = 0, peaks = 0;
+  for (let k = lo; k < hi; k++) {
+    let local = 0;
+    for (let j = -6; j <= 6; j++) local += freq[k + j];
+    const over = freq[k] - local / 13;
+    if (over > 0) peaks += over;
+    sum += freq[k];
+  }
+  const n = hi - lo;
+  voice.level += (sum / (n * 255) - voice.level) * 0.08;
+  voice.tonal += (peaks / (n * 255) * 12 - voice.tonal) * 0.08;   // scaled so clear harmonics read near 1
+  // Pitch: the strongest bin between 90 and 1000 Hz, mapped onto the colour wheel by octave.
+  let best = 0, bestK = 0;
+  for (let k = Math.round(90 / binHz); k < Math.round(1000 / binHz); k++) if (freq[k] > best) { best = freq[k]; bestK = k; }
+  if (best > 60) {
+    const hz = bestK * binHz, target = ((Math.log2(hz / 90) * 360) % 360 + 360) % 360;
+    let d = target - voice.hue; d -= 360 * Math.round(d / 360);
+    voice.hue = (voice.hue + d * 0.05 + 360) % 360;
+  }
+  const on = voice.tonal > 0.62 && voice.level > 0.14;
+  const off = voice.tonal < 0.5 || voice.level < 0.09;
+  if (on !== voice.active && (on || off)) {
+    if (!voice.since) voice.since = now;
+    // Needs 0.6 s of singing to switch on and 1.5 s of quiet to switch off.
+    if (now - voice.since > (on ? 600 : 1500)) {
+      voice.active = on; voice.since = 0;
+      $("vocal").hidden = !on;
+      if (auto && now - voice.changed > 6000) {
+        voice.changed = now;
+        nextPreset(now, { quiet: true, dur: 2.5 });
+      }
+    }
+  } else voice.since = 0;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Mood: the music picks the visuals. Over the last ~8 seconds we track
+ *  how many beats there are, how loud it is and how bass- or treble-heavy,
+ *  and sort it into chill, groove or intense.
+ * ------------------------------------------------------------------ */
+const feat = { energy: 0, bassShare: 0.4, bright: 0.5 };
+const beatTimes = [];
+let mood = "chill", moodCandidate = "chill", moodSince = 0;
+function beatsPerSecond(now) {
+  while (beatTimes.length && now - beatTimes[0] > 8000) beatTimes.shift();
+  return beatTimes.length / 8;
+}
+function trackMood(now, b, m, t) {
+  const k = 0.004;                                   // ~5 s memory at 60 fps
+  feat.energy += ((b + m + t) / 3 - feat.energy) * k;
+  feat.bassShare += (b / (b + m + t + 1e-3) - feat.bassShare) * k;
+  feat.bright += (t / (m + 0.02) - feat.bright) * k;
+  const bps = beatsPerSecond(now);
+  const next = feat.energy < 0.03 ? "chill"
+    : bps >= 1.5 && feat.energy > 0.1 ? "intense"
+    : bps >= 0.6 ? "groove" : "chill";
+  if (next !== moodCandidate) { moodCandidate = next; moodSince = now; }
+  // Only switch after the new mood has held for 4 seconds, so a single fill doesn't flip it.
+  if (moodCandidate !== mood && now - moodSince > 4000) {
+    mood = moodCandidate;
+    $("mood").textContent = mood;
+    if (auto) nextPreset(now, { quiet: true, dur: mood === "chill" ? 5 : 2.5 });
+  }
 }
 
 /* ------------------------------------------------------------------ *
  *  Presets
  * ------------------------------------------------------------------ */
-const WARP_NAMES = ["Tunnel", "Spiral", "Ripple", "Petals", "Vortex", "Exhale"];
-const WAVE_NAMES = ["Scope", "Halo", "Lissajous", "Spectrum", "Starburst", "Helix", "Comet"];
-const SYM_NAMES = ["", "Mirror", "Quad", "Hex", "Octo"];
+const WARP_NAMES = ["Tunnel", "Spiral", "Ripple", "Petals", "Vortex", "Exhale", "Fractal", "Wormhole", "Liquid", "Mandala", "Shatter", "Hypno", "Dive"];
+const WAVE_NAMES = ["Scope", "Halo", "Lissajous", "Spectrum", "Starburst", "Helix", "Comet", "Rings", "Spirograph", "Bloom", "Fireflies", "Mesh", "Tube", "Grid World", "Cube Field", "Hyperspace", "Knot"];
+const SYM_NAMES = ["", "Mirror", "Quad", "Hex", "Octo", "Dodeca", "Swing"];
+const COLOR_NAMES = ["", "Rainbow", "Thermal", "Acid", "Neon"];
 // Dense styles (filled bars, many rays) pile up light quickly, so they feed the loop more gently.
-const STYLE_GAIN = [1, 1, 0.75, 0.4, 0.45, 1, 0.8];
+const STYLE_GAIN = [1, 1, 0.75, 0.4, 0.45, 1, 0.8, 0.7, 0.6, 0.8, 0.75, 0.5, 0.65, 0.55, 0.7, 0.6, 0.8];
 
-const CURATED = [
-  { warp: 0, waveStyle: 1, sym: 0, zoom: 0.965, rot: 0.006,  warpAmt: 0.6, decay: 0.955, hue: 0.010, glow: 0.5, drift: 1 },
-  { warp: 1, waveStyle: 0, sym: 0, zoom: 0.975, rot: 0.010,  warpAmt: 1.0, decay: 0.960, hue: 0.016, glow: 0.4, drift: 1 },
-  { warp: 4, waveStyle: 4, sym: 3, zoom: 0.970, rot: -0.004, warpAmt: 0.5, decay: 0.950, hue: 0.008, glow: 0.6, drift: 0 },
-  { warp: 2, waveStyle: 2, sym: 2, zoom: 0.985, rot: 0.003,  warpAmt: 0.8, decay: 0.965, hue: 0.020, glow: 0.4, drift: 1 },
-  { warp: 3, waveStyle: 3, sym: 1, zoom: 0.970, rot: 0.000,  warpAmt: 0.7, decay: 0.950, hue: 0.012, glow: 0.5, drift: 0 },
-  { warp: 5, waveStyle: 5, sym: 0, zoom: 0.975, rot: 0.008,  warpAmt: 0.9, decay: 0.945, hue: 0.006, glow: 0.7, drift: 2 },
-  { warp: 0, waveStyle: 6, sym: 4, zoom: 0.960, rot: 0.012,  warpAmt: 0.4, decay: 0.958, hue: 0.014, glow: 0.5, drift: 0 },
+const CURATED = [   // the opening three, before the music has set a mood
+  { warp: 0,  waveStyle: 1,  sym: 0, color: 0, zoom: 0.965, rot: 0.006,  warpAmt: 0.6, decay: 0.955, hue: 0.010, glow: 0.5, drift: 1 },
+  { warp: 12, waveStyle: 12, sym: 0, color: 0, zoom: 0.975, rot: 0.004,  warpAmt: 0.4, decay: 0.940, hue: 0.010, glow: 0.5, drift: 0 },
+  { warp: 0,  waveStyle: 13, sym: 0, color: 2, zoom: 0.980, rot: 0.000,  warpAmt: 0.3, decay: 0.930, hue: 0.006, glow: 0.5, drift: 0 },
 ];
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
-function randomPreset() {
+/* What each mood draws from. Numbers index WARP_NAMES, WAVE_NAMES, SYM_NAMES, COLOR_NAMES. */
+const MOODS = {
+  chill:   { warps: [8, 5, 6, 1, 7, 3, 8], waves: [1, 0, 2, 10, 9, 5, 16], sym: [0, 0, 1, 6, 3], color: [0, 0, 1, 2],
+             zoom: [0.978, 0.992], decay: [0.958, 0.97], rot: [-0.006, 0.006], warpAmt: [0.3, 0.9], hue: [0.003, 0.010] },
+  groove:  { warps: [1, 9, 7, 11, 3, 10, 6, 2], waves: [8, 9, 16, 7, 4, 2, 11, 12], sym: [0, 0, 2, 3, 4, 5, 6], color: [0, 0, 1, 3, 4],
+             zoom: [0.962, 0.985], decay: [0.948, 0.962], rot: [-0.012, 0.012], warpAmt: [0.5, 1.2], hue: [0.006, 0.020] },
+  intense: { warps: [12, 0, 4, 12, 11, 10, 0], waves: [12, 13, 14, 15, 12, 15, 3, 4], sym: [0, 0, 0, 3, 5, 2], color: [0, 0, 1, 2, 4],
+             zoom: [0.95, 0.975], decay: [0.93, 0.955], rot: [-0.015, 0.015], warpAmt: [0.3, 0.9], hue: [0.010, 0.026] },
+};
+function moodPreset(prev) {
+  const M = MOODS[mood];
+  let waves = M.waves.slice();
+  if (mood === "intense" && feat.bassShare > 0.5) waves.push(13, 14);   // heavy bass: landscapes and cubes
+  if (feat.bright > 0.8) waves.push(9, 10);                             // bright, airy sound: blooms and fireflies
+  if (voice.active) waves = [9, 8, 1, 16, 10, 2, 9];                      // singing: flowing, vocal-friendly shapes
+  const choose = (arr, not) => { const c = arr.filter(v => v !== not); return pick(c.length ? c : arr); };
   return {
-    warp: Math.floor(Math.random() * WARP_NAMES.length),
-    waveStyle: Math.floor(Math.random() * WAVE_NAMES.length),
-    sym: pick([0, 0, 0, 1, 2, 3, 4]),
-    zoom: rnd(0.955, 0.99),
-    rot: rnd(-0.014, 0.014),
-    warpAmt: rnd(0.2, 1.3),
-    decay: rnd(0.94, 0.968),
-    hue: rnd(0.004, 0.024) * (Math.random() < 0.3 ? -1 : 1),
-    glow: rnd(0.2, 0.8),
-    drift: pick([0, 1, 2]),
+    warp: choose(M.warps, prev?.warp),
+    waveStyle: choose(waves, prev?.waveStyle),
+    sym: pick(M.sym), color: pick(M.color),
+    zoom: rnd(...M.zoom), rot: rnd(...M.rot), warpAmt: rnd(...M.warpAmt), decay: rnd(...M.decay),
+    hue: rnd(...M.hue) * (Math.random() < 0.3 ? -1 : 1),
+    glow: rnd(0.3, 0.75), drift: pick([0, 1, 2]),
   };
 }
-function presetName(p) { return [SYM_NAMES[p.sym], WARP_NAMES[p.warp], WAVE_NAMES[p.waveStyle]].filter(Boolean).join(" · "); }
+function presetName(p) { return [COLOR_NAMES[p.color], SYM_NAMES[p.sym], WARP_NAMES[p.warp], WAVE_NAMES[p.waveStyle]].filter(Boolean).join(" · "); }
 
 const history = [];
 let histPos = -1;
@@ -507,18 +659,31 @@ const live = { ...preset };     // continuous values ease toward the preset
 let presetStart = 0;
 let curatedIdx = 0;
 
-function setPreset(p, now) {
-  preset = p; presetStart = now;
-  live.warp = p.warp; live.waveStyle = p.waveStyle; live.sym = p.sym; live.drift = p.drift;
-  toast(presetName(p));
+/* The discrete parts of a preset (warp mode, line style, symmetry, colour)
+   can't ease, so each switch crossfades from the old ones to the new ones. */
+const morph = { from: { ...preset }, to: { ...preset }, start: 0, dur: 1, mix: 1 };
+const smooth = x => x * x * (3 - 2 * x);
+function morphMix(now) {
+  const x = Math.min(1, Math.max(0, (now - morph.start) / (morph.dur * 1000)));
+  return (morph.mix = smooth(x));
 }
-function nextPreset(now) {
-  if (histPos < history.length - 1) { histPos++; setPreset(history[histPos], now); return; }
-  let p;
-  if (curatedIdx < CURATED.length - 1) p = CURATED[++curatedIdx];
-  else p = randomPreset();
-  history.push(p); histPos = history.length - 1;
-  setPreset(p, now);
+
+function setPreset(p, now, { quiet = false, dur = 0.8 } = {}) {
+  // Start from whatever dominates the screen right now.
+  morph.from = morph.mix < 0.5 ? morph.from : morph.to;
+  morph.to = p; morph.start = now; morph.dur = dur; morph.mix = 0;
+  preset = p; presetStart = now; live.drift = p.drift;
+  beatsSincePreset = 0;
+  if (!quiet) toast(presetName(p));
+}
+function nextPreset(now, opts) {
+  if (histPos < history.length - 1) { histPos++; setPreset(history[histPos], now, opts); return; }
+  // A few hand-made presets first while the mood settles, then the music decides.
+  const p = curatedIdx < 2 ? CURATED[++curatedIdx] : moodPreset(preset);
+  history.push(p);
+  if (history.length > 200) history.shift();
+  histPos = history.length - 1;
+  setPreset(p, now, opts);
 }
 function prevPreset(now) { if (histPos > 0) { histPos--; setPreset(history[histPos], now); } }
 history.push(preset); histPos = 0;
@@ -526,11 +691,27 @@ history.push(preset); histPos = 0;
 let auto = true;
 let calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let beatsSincePreset = 0;
+let beatGap = 0.5;          // running estimate of seconds between beats
+let lastBeatAt = 0;
+
+/* Auto-cycle: every few beats the picture starts melting into the next one,
+   taking about four beats to do it, so it never stands still. */
 function onBeat(now) {
+  const gap = (now - lastBeatAt) / 1000;
+  if (gap > 0.25 && gap < 1.5) beatGap += (gap - beatGap) * 0.2;
+  lastBeatAt = now;
+  beatTimes.push(now);
   beatsSincePreset++;
-  if (auto && now - presetStart > 14000 && beatsSincePreset > 24 && Math.random() < 0.12) {
-    beatsSincePreset = 0; nextPreset(now);
+  const every = calm ? 16 : 8;
+  if (auto && morph.mix >= 1 && beatsSincePreset >= every) {
+    nextPreset(now, { quiet: true, dur: Math.min(5, Math.max(1.5, beatGap * (calm ? 8 : 4))) });
   }
+}
+/* With no clear beat (quiet or ambient music), keep drifting on a timer. */
+function autoTick(now) {
+  if (!auto || morph.mix < 1) return;
+  const noBeat = now - lastBeatAt > 3000;
+  if (noBeat && now - presetStart > (calm ? 16000 : 9000)) nextPreset(now, { quiet: true, dur: calm ? 5 : 3 });
 }
 
 /* ------------------------------------------------------------------ *
@@ -559,6 +740,24 @@ function sampleWave(t, hasAudio) {
   }
 }
 
+/* 3D line worlds: a camera flies forward; the bass sets the speed. */
+let fly = 0;
+const seeded = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
+const CUBES = Array.from({ length: 36 }, (_, i) => ({
+  x: (seeded(i, 1) - 0.5) * 6, y: (seeded(i, 2) - 0.5) * 4, z: seeded(i, 3) * 14,
+  spin: 0.4 + seeded(i, 4) * 1.4, octa: seeded(i, 5) < 0.35, hue: seeded(i, 6) * 120,
+}));
+const STARS = Array.from({ length: 180 }, (_, i) => ({ a: seeded(i, 7) * Math.PI * 2, r: 0.3 + seeded(i, 8) * 2.4, z: seeded(i, 9) * 12 }));
+const CUBE_V = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+const CUBE_E = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+const OCTA_V = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+const OCTA_E = [[0,2],[0,3],[0,4],[0,5],[1,2],[1,3],[1,4],[1,5],[2,4],[2,5],[3,4],[3,5]];
+function rot3(v, ax, ay) {
+  const [x, y, z] = v, ca = Math.cos(ax), sa = Math.sin(ax), cb = Math.cos(ay), sb = Math.sin(ay);
+  const y1 = y * ca - z * sa, z1 = y * sa + z * ca;
+  return [x * cb + z1 * sb, y1, -x * sb + z1 * cb];
+}
+
 function drawWaves(t, dt) {
   const w = FW, h = FH, cx = w / 2, cy = h / 2, R = Math.min(w, h);
   wctx.globalCompositeOperation = "source-over";
@@ -571,112 +770,348 @@ function drawWaves(t, dt) {
   const lw = Math.max(1.2, R / 380) * (1 + bands.beat * (calm ? 0.2 : 1.2));
   const h1 = hueBase, h2 = hueBase + 140 + 40 * Math.sin(t * 0.2);
   const col = (hue, l) => `hsl(${hue % 360} 100% ${l}%)`;
+  fly += dt * (calm ? 1.2 : 2.2) * (0.6 + 0.5 * bands.bassRel + bands.beat * 0.6);
+  const F = R * 0.8;                                   // focal length of the 3D camera
+  const proj = (x, y, z) => [cx + (x / z) * F, cy + (y / z) * F];
 
-  switch (live.waveStyle) {
-    case 0: { // Scope: two horizontal oscilloscope traces
-      for (const [hue, off, sign] of [[h1, -0.06, 1], [h2, 0.06, -1]]) {
-        wctx.strokeStyle = col(hue, 60); wctx.lineWidth = lw;
+  const drawStyle = style => {
+    switch (style) {
+      case 0: { // Scope: two horizontal oscilloscope traces
+        for (const [hue, off, sign] of [[h1, -0.06, 1], [h2, 0.06, -1]]) {
+          wctx.strokeStyle = col(hue, 60); wctx.lineWidth = lw;
+          wctx.beginPath();
+          for (let k = 0; k < N; k++) {
+            const x = (k / (N - 1)) * w, y = cy + off * h + sign * pts[k] * amp * 1.3;
+            k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
+          }
+          wctx.stroke();
+        }
+        break;
+      }
+      case 1: { // Halo: circular oscilloscope
+        const base = R * (0.16 + 0.05 * bands.bassRel);
+        for (const [hue, scale, rotOff] of [[h1, 1, 0], [h2, 0.62, Math.PI]]) {
+          wctx.strokeStyle = col(hue, 62); wctx.lineWidth = lw;
+          wctx.beginPath();
+          for (let k = 0; k <= N; k++) {
+            const kk = k % N;
+            // taper both ends to zero so the ring closes without a seam
+            const v = pts[kk] * Math.min(1, kk / 24, (N - kk) / 24);
+            const a = (k / N) * Math.PI * 2 + t * 0.3 + rotOff;
+            const r = (base + v * amp * 0.9) * scale;
+            const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+            k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
+          }
+          wctx.stroke();
+        }
+        break;
+      }
+      case 2: { // Lissajous: plot the wave against a delayed copy of itself
+        const lag = 37 + Math.floor(20 * (0.5 + 0.5 * Math.sin(t * 0.4)));
+        const s = amp * 1.4;
+        wctx.lineWidth = lw * 0.8;
+        for (let pass = 0; pass < 2; pass++) {
+          wctx.strokeStyle = col(pass ? h2 : h1, 60);
+          wctx.beginPath();
+          for (let k = 0; k < N - lag; k++) {
+            let x = pts[k] * s, y = pts[k + lag] * s;
+            if (pass) { const tmp = x; x = -y; y = tmp; }
+            k ? wctx.lineTo(cx + x, cy + y) : wctx.moveTo(cx + x, cy + y);
+          }
+          wctx.stroke();
+        }
+        break;
+      }
+      case 3: { // Spectrum: mirrored bars growing from the horizon
+        const n = spec.length, bw = w / (n * 2);
+        for (let k = 0; k < n; k++) {
+          const v = spec[k] * h * 0.42;
+          wctx.fillStyle = col(h1 + k * 2.2, 55);
+          for (const x of [cx + k * bw, cx - (k + 1) * bw]) {
+            wctx.fillRect(x + bw * 0.2, cy - v, bw * 0.6, v * 2);
+          }
+        }
+        break;
+      }
+      case 4: { // Starburst: one ray per spectrum band
+        const n = spec.length, inner = R * 0.05;
+        wctx.lineWidth = lw;
+        for (let k = 0; k < n * 2; k++) {
+          const v = spec[k % n];
+          const a = (k / (n * 2)) * Math.PI * 2 - t * 0.2;
+          const len = inner + v * R * 0.42;
+          wctx.strokeStyle = col(h1 + v * 140, 50 + v * 20);
+          wctx.beginPath();
+          wctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+          wctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
+          wctx.stroke();
+        }
+        break;
+      }
+      case 5: { // Helix: two traces twisting around each other
+        wctx.lineWidth = lw;
+        for (const phase of [0, Math.PI]) {
+          wctx.strokeStyle = col(phase ? h2 : h1, 60);
+          wctx.beginPath();
+          for (let k = 0; k < N; k++) {
+            const u = k / (N - 1);
+            const x = u * w;
+            const y = cy + Math.sin(u * Math.PI * 4 + t * 2 + phase) * h * 0.14 + pts[k] * amp * 0.8;
+            k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
+          }
+          wctx.stroke();
+        }
+        break;
+      }
+      case 6: { // Comet: a glowing head orbiting on a path bent by the music
+        const heads = 3;
+        for (let j = 0; j < heads; j++) {
+          const a = t * (0.9 + j * 0.25) + j * 2.1;
+          const rr = R * (0.18 + 0.12 * Math.sin(t * 0.7 + j)) * (0.8 + 0.3 * bands.midRel);
+          const x = cx + Math.cos(a) * rr * (w / R) * 0.7, y = cy + Math.sin(a * 1.3) * rr;
+          const size = R * (0.012 + 0.02 * bands.bassRel + bands.beat * (calm ? 0.005 : 0.03));
+          wctx.fillStyle = col(h1 + j * 110, 60);
+          wctx.beginPath(); wctx.arc(x, y, size, 0, Math.PI * 2); wctx.fill();
+        }
+        // faint scope underneath so the waveform still reads
+        wctx.strokeStyle = col(h2, 40); wctx.lineWidth = lw * 0.6;
         wctx.beginPath();
-        for (let k = 0; k < N; k++) {
-          const x = (k / (N - 1)) * w, y = cy + off * h + sign * pts[k] * amp * 1.3;
+        for (let k = 0; k < N; k++) { const x = (k / (N - 1)) * w, y = cy + pts[k] * amp; k ? wctx.lineTo(x, y) : wctx.moveTo(x, y); }
+        wctx.stroke();
+        break;
+      }
+
+      case 7: { // Rings: nested polygons that breathe with their own slice of the spectrum
+        wctx.lineWidth = lw;
+        for (let j = 0; j < 6; j++) {
+          const sides = 3 + j, band = spec[Math.min(spec.length - 1, 4 + j * 12)];
+          const r = R * (0.06 + j * 0.06) * (1 + band * 0.6 + bands.beat * 0.15);
+          const spin = t * (j % 2 ? -0.35 : 0.35) * (1 + j * 0.15);
+          wctx.strokeStyle = col(h1 + j * 45, 55 + band * 15);
+          wctx.beginPath();
+          for (let k = 0; k <= sides; k++) {
+            const a = (k / sides) * Math.PI * 2 + spin;
+            const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+            k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
+          }
+          wctx.stroke();
+        }
+        break;
+      }
+      case 8: { // Spirograph: a hypotrochoid whose pen arm grows with the bass
+        const Rr = 8, rr = 3 + Math.round(1 + Math.sin(t * 0.07)), d = 2.5 + bands.bassRel * 1.8;   // Rr - rr stays 3..5
+        const sc = R * 0.035 * (0.8 + 0.3 * energy);
+        wctx.lineWidth = lw * 0.8;
+        wctx.strokeStyle = col(h1, 60);
+        wctx.beginPath();
+        for (let k = 0; k <= 720; k++) {
+          const a = (k / 720) * Math.PI * 2 * rr + t * 0.2;
+          const wob = pts[k % N] * 1.5;
+          const x = cx + ((Rr - rr) * Math.cos(a) + d * Math.cos(((Rr - rr) / rr) * a)) * sc * (1 + wob);
+          const y = cy + ((Rr - rr) * Math.sin(a) - d * Math.sin(((Rr - rr) / rr) * a)) * sc * (1 + wob);
           k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
         }
         wctx.stroke();
+        break;
       }
-      break;
-    }
-    case 1: { // Halo: circular oscilloscope
-      const base = R * (0.16 + 0.05 * bands.bassRel);
-      for (const [hue, scale, rotOff] of [[h1, 1, 0], [h2, 0.62, Math.PI]]) {
-        wctx.strokeStyle = col(hue, 62); wctx.lineWidth = lw;
-        wctx.beginPath();
-        for (let k = 0; k <= N; k++) {
-          const kk = k % N;
-          // taper both ends to zero so the ring closes without a seam
-          const v = pts[kk] * Math.min(1, kk / 24, (N - kk) / 24);
-          const a = (k / N) * Math.PI * 2 + t * 0.3 + rotOff;
-          const r = (base + v * amp * 0.9) * scale;
-          const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
-          k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
+      case 9: { // Bloom: a rose curve whose petals count shifts slowly and shiver with the sound
+        const petals = 3 + Math.floor((Math.sin(t * 0.05) * 0.5 + 0.5) * 5);
+        wctx.lineWidth = lw;
+        for (const [hue, sc, off] of [[h1, 1, 0], [h2, 0.6, Math.PI / petals]]) {
+          wctx.strokeStyle = col(hue, 60);
+          wctx.beginPath();
+          for (let k = 0; k <= 600; k++) {
+            const a = (k / 600) * Math.PI * 2;
+            const r = (amp * 0.9 * Math.cos(petals * a + off + t * 0.3) + pts[Math.floor(k / 600 * (N - 1))] * amp * 0.4) * sc;
+            const x = cx + Math.cos(a + t * 0.1) * r, y = cy + Math.sin(a + t * 0.1) * r;
+            k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
+          }
+          wctx.stroke();
         }
-        wctx.stroke();
+        break;
       }
-      break;
-    }
-    case 2: { // Lissajous: plot the wave against a delayed copy of itself
-      const lag = 37 + Math.floor(20 * (0.5 + 0.5 * Math.sin(t * 0.4)));
-      const s = amp * 1.4;
-      wctx.lineWidth = lw * 0.8;
-      for (let pass = 0; pass < 2; pass++) {
-        wctx.strokeStyle = col(pass ? h2 : h1, 60);
-        wctx.beginPath();
-        for (let k = 0; k < N - lag; k++) {
-          let x = pts[k] * s, y = pts[k + lag] * s;
-          if (pass) { const tmp = x; x = -y; y = tmp; }
-          k ? wctx.lineTo(cx + x, cy + y) : wctx.moveTo(cx + x, cy + y);
+      case 10: { // Fireflies: dots on a golden-angle spiral, each lit by one spectrum band
+        const n = spec.length, golden = Math.PI * (3 - Math.sqrt(5));
+        for (let k = 0; k < n; k++) {
+          const v = spec[k];
+          const a = k * golden + t * 0.25;
+          const r = R * 0.48 * Math.sqrt((k + 1) / n) * (0.85 + v * 0.35);
+          wctx.fillStyle = col(h1 + k * 3, 45 + v * 30);
+          wctx.beginPath(); wctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, lw * (0.8 + v * 3.5), 0, Math.PI * 2); wctx.fill();
         }
-        wctx.stroke();
+        break;
       }
-      break;
-    }
-    case 3: { // Spectrum: mirrored bars growing from the horizon
-      const n = spec.length, bw = w / (n * 2);
-      for (let k = 0; k < n; k++) {
-        const v = spec[k] * h * 0.42;
-        wctx.fillStyle = col(h1 + k * 2.2, 55);
-        for (const x of [cx + k * bw, cx - (k + 1) * bw]) {
-          wctx.fillRect(x + bw * 0.2, cy - v, bw * 0.6, v * 2);
+      case 11: { // Mesh: a grid of lines rippled by the waveform
+        const lines = 9;
+        wctx.lineWidth = lw * 0.7;
+        for (let j = 1; j < lines; j++) {
+          const f = j / lines;
+          wctx.strokeStyle = col(h1 + j * 20, 50);
+          wctx.beginPath();
+          for (let k = 0; k <= 64; k++) {
+            const u = k / 64, s = pts[Math.floor(u * (N - 1))];
+            const x = u * w, y = f * h + s * amp * 0.5 + Math.sin(u * 6 + t * 2 + j) * h * 0.02;
+            k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
+          }
+          wctx.stroke();
+          wctx.strokeStyle = col(h2 + j * 20, 50);
+          wctx.beginPath();
+          for (let k = 0; k <= 64; k++) {
+            const u = k / 64, s = pts[(Math.floor(u * (N - 1)) + 97) % N];
+            const y = u * h, x = f * w + s * amp * 0.5 + Math.cos(u * 6 - t * 2 + j) * w * 0.02;
+            k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
+          }
+          wctx.stroke();
         }
+        break;
       }
-      break;
-    }
-    case 4: { // Starburst: one ray per spectrum band
-      const n = spec.length, inner = R * 0.05;
-      wctx.lineWidth = lw;
-      for (let k = 0; k < n * 2; k++) {
-        const v = spec[k % n];
-        const a = (k / (n * 2)) * Math.PI * 2 - t * 0.2;
-        const len = inner + v * R * 0.42;
-        wctx.strokeStyle = col(h1 + v * 140, 50 + v * 20);
-        wctx.beginPath();
-        wctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
-        wctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
-        wctx.stroke();
-      }
-      break;
-    }
-    case 5: { // Helix: two traces twisting around each other
-      wctx.lineWidth = lw;
-      for (const phase of [0, Math.PI]) {
-        wctx.strokeStyle = col(phase ? h2 : h1, 60);
-        wctx.beginPath();
-        for (let k = 0; k < N; k++) {
-          const u = k / (N - 1);
-          const x = u * w;
-          const y = cy + Math.sin(u * Math.PI * 4 + t * 2 + phase) * h * 0.14 + pts[k] * amp * 0.8;
-          k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
+      case 12: { // Tube: fly through a winding tunnel of rings shaped by the spectrum
+        const rings = 26, sides = 12, fr = fly - Math.floor(fly);
+        const path = zw => [Math.sin(zw * 0.31) * 1.3 + Math.sin(zw * 0.13) * 0.8, Math.cos(zw * 0.23) * 0.9];
+        const cam = path(fly);
+        const ringPts = [];
+        for (let i = 0; i < rings; i++) {
+          const z = i + 1 - fr, zw = Math.floor(fly) + i + 1, c = path(zw);
+          const band = spec[(i * 3) % spec.length];
+          const rad = 1.1 * (1 + band * 0.55);
+          const twist = zw * 0.12 + t * 0.2;
+          const ring = [];
+          for (let k = 0; k < sides; k++) {
+            const a = (k / sides) * Math.PI * 2 + twist;
+            ring.push(proj(c[0] - cam[0] + Math.cos(a) * rad, c[1] - cam[1] + Math.sin(a) * rad, z));
+          }
+          ringPts.push([ring, z, band, zw]);
         }
-        wctx.stroke();
+        for (let i = rings - 1; i >= 0; i--) {
+          const [ring, z, band, zw] = ringPts[i];
+          const fog = Math.max(0, 1 - z / rings);
+          wctx.lineWidth = lw * (0.4 + fog * 1.4);
+          wctx.strokeStyle = col(h1 + zw * 9, 18 + fog * 50 + band * 10);
+          wctx.beginPath();
+          ring.forEach(([x, y], k) => k ? wctx.lineTo(x, y) : wctx.moveTo(x, y));
+          wctx.closePath(); wctx.stroke();
+          if (i + 1 < rings) {
+            const next = ringPts[i + 1][0];
+            wctx.strokeStyle = col(h2 + zw * 9, 12 + fog * 38);
+            wctx.beginPath();
+            for (let k = 0; k < sides; k += 2) { wctx.moveTo(ring[k][0], ring[k][1]); wctx.lineTo(next[k][0], next[k][1]); }
+            wctx.stroke();
+          }
+        }
+        break;
       }
-      break;
+      case 13: { // Grid World: glide over a neon landscape whose hills are the spectrum
+        const rows = 22, cols = 24, fr = fly - Math.floor(fly);
+        const height = (xi, zw) => {
+          const side = Math.min(1, Math.abs(xi) / 5);                    // flat road in the middle
+          const band = spec[Math.min(spec.length - 1, Math.floor(Math.abs(xi) * 5 + (zw % 7)))];
+          return side * (0.4 + band * 2.4) * (0.6 + 0.4 * Math.sin(zw * 0.7 + xi));
+        };
+        // sun on the horizon
+        const sunR = R * (0.16 + bands.bassRel * 0.03);
+        wctx.fillStyle = col(h2 + 20, 40);
+        wctx.beginPath(); wctx.arc(cx, cy - R * 0.02, sunR, Math.PI, 0); wctx.fill();
+        const grid = [];
+        for (let j = 0; j < rows; j++) {
+          const z = j + 1 - fr, zw = Math.floor(fly) + j, row = [];
+          for (let i = 0; i <= cols; i++) {
+            const xi = i - cols / 2;
+            row.push(proj(xi * 0.9, 1.1 - height(xi, zw), z));
+          }
+          grid.push([row, z]);
+        }
+        wctx.lineWidth = lw * 0.8;
+        for (let j = rows - 1; j >= 0; j--) {
+          const [row, z] = grid[j], fog = Math.max(0, 1 - z / rows);
+          wctx.strokeStyle = col(h1 + 300, 15 + fog * 50);
+          wctx.beginPath(); row.forEach(([x, y], i) => i ? wctx.lineTo(x, y) : wctx.moveTo(x, y)); wctx.stroke();
+          if (j + 1 < rows) {
+            const next = grid[j + 1][0];
+            wctx.strokeStyle = col(h1 + 200, 10 + fog * 40);
+            wctx.beginPath();
+            for (let i = 0; i <= cols; i++) { wctx.moveTo(row[i][0], row[i][1]); wctx.lineTo(next[i][0], next[i][1]); }
+            wctx.stroke();
+          }
+        }
+        break;
+      }
+      case 14: { // Cube Field: spinning wireframe cubes and diamonds rush past
+        const depth = 14, size = 0.32 * (1 + bands.bassRel * 0.25 + bands.beat * 0.3);
+        const items = CUBES.map(c => ({ c, z: ((c.z - fly * 1.3) % depth + depth) % depth + 0.4 })).sort((a, b) => b.z - a.z);
+        for (const { c, z } of items) {
+          const fog = Math.max(0, 1 - z / depth);
+          const V = c.octa ? OCTA_V : CUBE_V, E = c.octa ? OCTA_E : CUBE_E;
+          const pv = V.map(v => { const r = rot3(v, t * c.spin, t * c.spin * 0.7); return proj(c.x + r[0] * size, c.y + r[1] * size, z + r[2] * size); });
+          wctx.lineWidth = lw * (0.4 + fog * 1.3);
+          wctx.strokeStyle = col(h1 + c.hue, 20 + fog * 50);
+          wctx.beginPath();
+          for (const [a, b] of E) { wctx.moveTo(pv[a][0], pv[a][1]); wctx.lineTo(pv[b][0], pv[b][1]); }
+          wctx.stroke();
+        }
+        break;
+      }
+      case 15: { // Hyperspace: stars stretch into streaks as you jump to light speed
+        const depth = 12, streak = 0.25 + bands.bassRel * 0.5 + bands.beat * 0.8;
+        wctx.lineWidth = lw * 0.9;
+        for (const st of STARS) {
+          const z = ((st.z - fly * 2) % depth + depth) % depth + 0.3;
+          const x = Math.cos(st.a + t * 0.05) * st.r, y = Math.sin(st.a + t * 0.05) * st.r;
+          const [x1, y1] = proj(x, y, z), [x2, y2] = proj(x, y, z + streak);
+          const fog = Math.max(0, 1 - z / depth);
+          wctx.strokeStyle = col(h1 + st.a * 30, 30 + fog * 50);
+          wctx.beginPath(); wctx.moveTo(x1, y1); wctx.lineTo(x2, y2); wctx.stroke();
+        }
+        break;
+      }
+      case 16: { // Knot: a 3D torus knot turning in space, its tube swelling with the music
+        const P = 2, Q = 3 + Math.floor((Math.sin(t * 0.04) * 0.5 + 0.5) * 3), steps = 500;
+        const tubeR = 0.35 + bands.bassRel * 0.12;
+        for (let strand = 0; strand < 3; strand++) {
+          wctx.lineWidth = lw * (strand ? 0.6 : 1.1);
+          wctx.strokeStyle = col(h1 + strand * 90, strand ? 45 : 60);
+          wctx.beginPath();
+          for (let k = 0; k <= steps; k++) {
+            const u = (k / steps) * Math.PI * 2, wob = pts[k % N] * 0.6;
+            const rr = 1 + tubeR * Math.cos(Q * u) + strand * 0.08 * Math.sin(u * 7 + t);
+            let v = [rr * Math.cos(P * u), rr * Math.sin(P * u), tubeR * Math.sin(Q * u) + wob * 0.3];
+            v = rot3(v, t * 0.4, t * 0.27);
+            const [x, y] = proj(v[0], v[1], v[2] + 3.2);
+            k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
+          }
+          wctx.stroke();
+        }
+        break;
+      }
     }
-    case 6: { // Comet: a glowing head orbiting on a path bent by the music
-      const heads = 3;
-      for (let j = 0; j < heads; j++) {
-        const a = t * (0.9 + j * 0.25) + j * 2.1;
-        const rr = R * (0.18 + 0.12 * Math.sin(t * 0.7 + j)) * (0.8 + 0.3 * bands.midRel);
-        const x = cx + Math.cos(a) * rr * (w / R) * 0.7, y = cy + Math.sin(a * 1.3) * rr;
-        const size = R * (0.012 + 0.02 * bands.bassRel + bands.beat * (calm ? 0.005 : 0.03));
-        wctx.fillStyle = col(h1 + j * 110, 60);
-        wctx.beginPath(); wctx.arc(x, y, size, 0, Math.PI * 2); wctx.fill();
-      }
-      // faint scope underneath so the waveform still reads
-      wctx.strokeStyle = col(h2, 40); wctx.lineWidth = lw * 0.6;
+  };
+  // While presets crossfade, both line styles are drawn, each at its share.
+  if (morph.mix < 1 && morph.from.waveStyle !== morph.to.waveStyle) {
+    wctx.globalAlpha = 1 - morph.mix; drawStyle(morph.from.waveStyle);
+    wctx.globalAlpha = morph.mix; drawStyle(morph.to.waveStyle);
+    wctx.globalAlpha = 1;
+  } else drawStyle(morph.to.waveStyle);
+
+  // Voice aura: a glowing shape around the middle that moves with the singing;
+  // its colour follows the pitch of the voice.
+  voice.amt += ((voice.active ? 1 : 0) - voice.amt) * Math.min(1, dt * 2.5);
+  if (voice.amt > 0.02 && freq) {
+    const lo = 12, hi = 160, steps = 96, base = R * 0.13;
+    wctx.globalAlpha = voice.amt;
+    for (const [mul, light, width] of [[1, 62, 2.2], [1.18, 45, 1.2]]) {
+      wctx.strokeStyle = col(voice.hue, light);
+      wctx.lineWidth = lw * width;
       wctx.beginPath();
-      for (let k = 0; k < N; k++) { const x = (k / (N - 1)) * w, y = cy + pts[k] * amp; k ? wctx.lineTo(x, y) : wctx.moveTo(x, y); }
+      for (let k = 0; k <= steps; k++) {
+        const u = k / steps, mirror = u < 0.5 ? u * 2 : (1 - u) * 2;   // mirrored, so the shape closes smoothly
+        const bin = lo + Math.floor(mirror * (hi - lo));
+        const r = (base + (freq[bin] / 255) * R * 0.18 * voice.level * 4) * mul;
+        const a = u * Math.PI * 2 - Math.PI / 2 + Math.sin(t * 0.4) * 0.3;
+        const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+        k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
+      }
       wctx.stroke();
-      break;
     }
+    wctx.globalAlpha = 1;
   }
 
   // beat sparks: a ring of dots on strong kicks
@@ -700,8 +1135,10 @@ const ease = (a, b, k) => a + (b - a) * k;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   const t = now / 1000;
-  const hasAudio = analyse(now);
-  if (!hasAudio && auto && now - presetStart > 20000) nextPreset(now);
+  analyse(now);
+  const hasAudio = mode !== "none";
+  autoTick(now);
+  const mixNow = morphMix(now);
 
   const k = 1 - Math.pow(0.02, dt);  // ~frame-rate independent easing
   for (const key of ["zoom", "rot", "warpAmt", "decay", "hue", "glow"]) live[key] = ease(live[key], preset[key], k);
@@ -737,9 +1174,11 @@ function frame(now) {
   gl.uniform1f(U.uDecay, live.decay);
   gl.uniform1f(U.uHue, live.hue * (calm ? 0.4 : 1));
   gl.uniform1f(U.uAspect, aspect);
-  gl.uniform1f(U.uMode, live.warp);
+  gl.uniform1f(U.uModeA, morph.from.warp);
+  gl.uniform1f(U.uModeB, morph.to.warp);
+  gl.uniform1f(U.uMix, mixNow);
   gl.uniform1f(U.uDrift, live.drift);
-  gl.uniform1f(U.uWaveGain, (calm ? 0.55 : 0.85) * STYLE_GAIN[live.waveStyle]);
+  gl.uniform1f(U.uWaveGain, (calm ? 0.55 : 0.85) * ease(STYLE_GAIN[morph.from.waveStyle], STYLE_GAIN[morph.to.waveStyle], mixNow));
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   // display pass
@@ -748,7 +1187,12 @@ function frame(now) {
   gl.useProgram(showProg.p);
   const S = showProg.u;
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, dst.tex); gl.uniform1i(S.uTex, 0);
-  gl.uniform1f(S.uSym, live.sym);
+  gl.uniform1f(S.uSymA, morph.from.sym);
+  gl.uniform1f(S.uSymB, morph.to.sym);
+  gl.uniform1f(S.uColA, morph.from.color || 0);
+  gl.uniform1f(S.uColB, morph.to.color || 0);
+  gl.uniform1f(S.uMix, mixNow);
+  gl.uniform1f(S.uBeat, bands.beat * c);
   gl.uniform1f(S.uAspect, aspect);
   gl.uniform1f(S.uTime, t);
   gl.uniform1f(S.uAberr, calm ? 0.002 : 0.003 + bands.beat * 0.018);

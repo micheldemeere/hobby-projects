@@ -38,7 +38,7 @@ function provider_ids(string $type): array {
     return $ids;
 }
 
-cached("discover|$type|$sort|$genre|$page|" . implode(',', $services), 3600 * 6, function () use ($type, $sort, $genre, $page, $services) {
+cached("discover2|$type|$sort|$genre|$page|" . implode(',', $services), 3600 * 6, function () use ($type, $sort, $genre, $page, $services) {
     $map = provider_ids($type);
     $ids = [];
     foreach ($services as $s) $ids = array_merge($ids, $map[$s] ?? []);
@@ -47,7 +47,7 @@ cached("discover|$type|$sort|$genre|$page|" . implode(',', $services), 3600 * 6,
     $dateField = $type === 'movie' ? 'primary_release_date' : 'first_air_date';
     $params = [
         'language' => LANG, 'watch_region' => COUNTRY, 'page' => $page, 'include_adult' => 'false',
-        'with_watch_providers' => implode('|', array_unique($ids)), 'with_watch_monetization_types' => 'flatrate',
+        'with_watch_providers' => implode('|', array_unique($ids)), 'with_watch_monetization_types' => 'flatrate|free|ads',
         'sort_by' => $sort === 'new' ? "$dateField.desc" : 'popularity.desc',
     ];
     if ($sort === 'new') {
@@ -57,8 +57,13 @@ cached("discover|$type|$sort|$genre|$page|" . implode(',', $services), 3600 * 6,
     if ($genre > 0) $params['with_genres'] = $genre;
     $d = tmdb_get("/discover/$type", $params);
     if ($d === null) fail(502, 'TMDB gaf geen antwoord.');
+    // Which services each result is on, so the page can show their logos (fetched in parallel).
+    $rows = $d['results'] ?? [];
+    $reqs = [];
+    foreach ($rows as $i => $r) $reqs[$i] = ["/$type/" . (int)$r['id'] . '/watch/providers', []];
+    $provs = $reqs ? tmdb_many($reqs) : [];
     return [
-        'results' => array_map(fn($r) => card($r, $type), $d['results'] ?? []),
+        'results' => array_map(fn($i, $r) => card($r, $type) + ['stream' => watch_names($provs[$i]['results'][COUNTRY] ?? [])], array_keys($rows), $rows),
         'page'    => (int)($d['page'] ?? $page),
         'pages'   => min(5, (int)($d['total_pages'] ?? 1)),
     ];

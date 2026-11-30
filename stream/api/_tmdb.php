@@ -117,6 +117,27 @@ function provider_names(array $prov, string $kind): array {
     return array_values(array_unique(array_map(fn($p) => (string)$p['provider_name'], $prov[$kind] ?? [])));
 }
 
+// Where a title can be watched without renting or buying: subscription, free, or free with ads (NPO is often listed so).
+function watch_names(array $prov): array {
+    return array_values(array_unique(array_merge(provider_names($prov, 'flatrate'), provider_names($prov, 'free'), provider_names($prov, 'ads'))));
+}
+
+// Search TMDB and add where each film/series streams in the Netherlands (up to 20 results, providers fetched in parallel).
+function search_with_providers(string $q): array {
+    $search = tmdb_get('/search/multi', ['query' => $q, 'language' => LANG, 'region' => COUNTRY, 'include_adult' => 'false']);
+    if ($search === null) fail(502, 'TMDB gaf geen antwoord. Probeer het later opnieuw.');
+    $items = array_values(array_filter($search['results'] ?? [], fn($r) => in_array($r['media_type'] ?? '', ['movie', 'tv'], true)));
+    $reqs = [];
+    foreach ($items as $i => $r) $reqs[$i] = ["/{$r['media_type']}/" . (int)$r['id'] . '/watch/providers', []];
+    $provs = $reqs ? tmdb_many($reqs) : [];
+    $out = [];
+    foreach ($items as $i => $r) {
+        $prov = $provs[$i]['results'][COUNTRY] ?? [];
+        $out[] = ['r' => $r, 'stream' => watch_names($prov), 'link' => (string)($prov['link'] ?? '')];
+    }
+    return $out;
+}
+
 // A compact card for lists (search and discover results).
 function card(array $r, string $type): array {
     $date = $r['release_date'] ?? $r['first_air_date'] ?? '';

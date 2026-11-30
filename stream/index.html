@@ -269,6 +269,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       <div class="seg" role="group" aria-label="Sorteren">
         <button type="button" data-sort="popular" aria-pressed="true">Populair</button>
         <button type="button" data-sort="new" aria-pressed="false">Nieuw</button>
+        <button type="button" data-sort="kids" aria-pressed="false">Kids</button>
       </div>
       <div class="seg" role="group" aria-label="Soort">
         <button type="button" data-type="movie" aria-pressed="true">Films</button>
@@ -415,7 +416,8 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   // Kids filter: only family/kids titles (TMDB genres), and never horror, thriller, crime or war.
   let kids = load("stream-kids", false) === true;
   const KIDS_GENRES = [10751, 10762], NOT_FOR_KIDS = [27, 53, 80, 10752, 10768];
-  const kidsOk = r => !kids || ((r.gids || []).some(g => KIDS_GENRES.includes(g)) && !(r.gids || []).some(g => NOT_FOR_KIDS.includes(g)));
+  const isKidsTitle = r => (r.gids || []).some(g => KIDS_GENRES.includes(g)) && !(r.gids || []).some(g => NOT_FOR_KIDS.includes(g));
+  const kidsOk = r => !kids || isKidsTitle(r);
   function setKids(on) {
     kids = on; store("stream-kids", kids);
     setFilter(filter);
@@ -761,13 +763,13 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     if (!ids.length) { status.textContent = "Kies eerst je diensten via Mijn diensten."; return; }
     const seq = ++disc.seq;
     status.textContent = "Laden…";
-    const data = await api(`discover.php?type=${disc.type}&sort=${disc.sort}&genre=${disc.genre}&page=${disc.page}&services=${ids.join(",")}${kids ? "&kids=1" : ""}`);
+    const data = await api(`discover.php?type=${disc.type}&sort=${disc.sort === "new" ? "new" : "popular"}&genre=${disc.genre}&page=${disc.page}&services=${ids.join(",")}${kids || disc.sort === "kids" ? "&kids=1" : ""}`);
     if (seq !== disc.seq) return;
     if (data.error) { status.textContent = data.error; return; }
     const missing = (data.missing || []).map(id => byId[id]?.name).filter(Boolean);
     status.textContent = (grid.children.length || (data.results || []).length ? "" : "Niets gevonden met deze filters. ")
       + (missing.length ? `TMDB kent ${missing.join(" en ")} niet als dienst in Nederland, dus die ${missing.length > 1 ? "staan" : "staat"} hier niet tussen.` : "");
-    grid.append(...(data.results || []).map(r => ({ r, on: onActive(r.stream) })).filter(c => c.on.length && kidsOk(c.r)).map(c => makeCard(c.r, c.on)));
+    grid.append(...(data.results || []).map(r => ({ r, on: onActive(r.stream) })).filter(c => c.on.length && kidsOk(c.r) && (disc.sort !== "kids" || isKidsTitle(c.r))).map(c => makeCard(c.r, c.on)));
     disc.pages = data.pages || 1;
     btn.hidden = disc.page >= disc.pages;
   }

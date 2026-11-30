@@ -26,6 +26,9 @@ html, body { height: 100%; margin: 0; background: var(--void); color: var(--ink)
 body { font: 13px/1.4 var(--mono); }
 canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: none; }
 body.ui-on canvas#gl { cursor: default; }
+/* The voice gets its own layer on top of the music visuals, outside the feedback loop,
+   so it stays sharp and clearly separate while both play at once. */
+canvas#voiceLayer { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: screen; }
 
 .hud {
   position: fixed;
@@ -91,6 +94,7 @@ body.ui-on .keys { opacity: 1; }
 </head>
 <body class="ui-on">
 <canvas id="gl"></canvas>
+<canvas id="voiceLayer" aria-hidden="true"></canvas>
 
 <div class="hud" id="hud">
   <span class="brand">mDm@ Visualizer</span>
@@ -140,6 +144,7 @@ in vec2 vUv; out vec4 o;
 uniform sampler2D uPrev, uWave;
 uniform float uTime, uBass, uMid, uTreb, uBeat, uZoom, uRot, uWarp, uDecay, uHue, uAspect, uDrift, uWaveGain;
 uniform float uModeA, uModeB, uMix;   // two warp modes, blended while one turns into the next
+uniform float uFill;                 // strength of the colour field that keeps the whole screen alive
 vec3 hueShift(vec3 c, float h){
   const vec3 k = vec3(0.57735);
   float ca = cos(h);
@@ -147,6 +152,13 @@ vec3 hueShift(vec3 c, float h){
 }
 mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 float hash(vec2 g){ return fract(sin(dot(g, vec2(12.9898, 78.233))) * 43758.5453); }
+
+// A slowly drifting plasma; fed into the loop it spreads colour over the whole screen.
+vec3 plasma(vec2 p){
+  float v = sin(p.x * 3.0 + uTime * 0.4) + sin(p.y * 4.0 - uTime * 0.3)
+          + sin((p.x + p.y) * 2.5 + uTime * 0.5) + sin(length(p) * 6.0 - uTime * 0.8);
+  return 0.5 + 0.5 * cos(6.2831853 * (v * 0.15 + vec3(0.0, 0.33, 0.67) + uTime * 0.03));
+}
 
 // Where each pixel looks in the previous frame, per warp mode.
 vec2 warpMode(vec2 p, int m){
@@ -204,6 +216,7 @@ void main(){
   vec3 c = texture(uPrev, q).rgb;
   c = hueShift(c, uHue);
   c = c * uDecay - 1.2 / 255.0;          // the bias stops 8-bit trails from never fading out
+  c += plasma(p0 * 1.5) * uFill * (0.4 + uBass * 0.6) * 0.016;
   vec3 w = texture(uWave, vUv).rgb * uWaveGain * (1.0 + uBeat * 0.5);
   c += w * (1.0 - c * 0.7);              // screen-like add: bright areas take less, so it never bleaches to white
   float pk = max(c.r, max(c.g, c.b));
@@ -218,6 +231,11 @@ in vec2 vUv; out vec4 o;
 uniform sampler2D uTex;
 uniform float uAspect, uTime, uAberr, uGlow, uBeat;
 uniform float uSymA, uSymB, uColA, uColB, uMix;   // symmetry and colour mode, blended between two presets
+uniform float uPixA, uPixB;                       // pixel effect, blended the same way
+uniform vec2 uRes;                                 // screen size in pixels
+uniform float uBass;
+uniform float uDuck;                               // dims the music while someone sings
+float hash(vec2 g){ return fract(sin(dot(g, vec2(12.9898, 78.233))) * 43758.5453); }
 vec3 hueShift(vec3 c, float h){
   const vec3 k = vec3(0.57735);
   float ca = cos(h);
@@ -242,10 +260,41 @@ vec2 symmetry(vec2 p, int s){
   }
   return p;
 }
-vec3 look(int s){
-  vec2 uv = symmetry(vUv - 0.5, s) + 0.5;
-  vec2 d = (uv - 0.5) * uAberr;
+// Blocks across the screen height for the pixel effects; they grow on the beat.
+vec2 pixGrid(float rows){ return vec2(rows * uRes.x / uRes.y, rows); }
+vec2 pixelUV(vec2 uv, int px){
+  if (px == 1 || px == 2) {                 // Mosaic / LED: snap to a grid
+    vec2 g = pixGrid(px == 1 ? 72.0 - uBeat * 40.0 - uBass * 6.0 : 64.0);
+    uv = (floor(uv * g) + 0.5) / g;
+  } else if (px == 4) {                     // Glitch: rows of blocks jump sideways
+    float row = floor(uv.y * 28.0), tick = floor(uTime * 9.0);
+    float r = hash(vec2(row, tick));
+    if (r > 0.86 - uBeat * 0.35) uv.x += (hash(vec2(tick, row)) - 0.5) * (0.08 + uBeat * 0.25);
+    if (hash(vec2(row * 3.1, tick)) > 0.97) uv.y += 0.02;
+  }
+  return uv;
+}
+vec3 look(int s, int px){
+  vec2 uv = symmetry(pixelUV(vUv, px) - 0.5, s) + 0.5;
+  vec2 d = (uv - 0.5) * (uAberr + (px == 4 ? 0.01 + uBeat * 0.03 : 0.0));
   return vec3(texture(uTex, uv + d).r, texture(uTex, uv).g, texture(uTex, uv - d).b);
+}
+float bayer4(vec2 p){                       // ordered-dither threshold, 0..1
+  vec2 q = mod(floor(p), 4.0);
+  float b = mod(q.x + q.y * 4.0, 16.0);
+  int i = int(b);
+  float m[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
+  return (m[i] + 0.5) / 16.0;
+}
+vec3 pixelColor(vec3 c, int px){
+  if (px == 2) {                            // LED: round dots with dark gaps
+    vec2 f = fract(vUv * pixGrid(64.0)) - 0.5;
+    c *= smoothstep(0.48, 0.30, length(f)) * 1.6;
+  } else if (px == 3) {                     // 8-bit: chunky pixels, 3 levels per channel, dithered
+    vec2 cell = floor(vUv * uRes / 4.0);
+    c = floor(c * 2.0 + bayer4(cell)) / 2.0;
+  }
+  return c;
 }
 vec3 colorMode(vec3 c, int m, vec2 v){
   float lum = dot(c, vec3(0.299, 0.587, 0.114));
@@ -263,10 +312,13 @@ vec3 colorMode(vec3 c, int m, vec2 v){
 }
 void main(){
   vec2 v = vUv - 0.5;
-  vec3 a = look(int(uSymA + 0.5)), b = look(int(uSymB + 0.5));
-  vec3 c = mix(colorMode(a, int(uColA + 0.5), v), colorMode(b, int(uColB + 0.5), v), uMix);
+  int pa = int(uPixA + 0.5), pb = int(uPixB + 0.5);
+  vec3 a = pixelColor(colorMode(look(int(uSymA + 0.5), pa), int(uColA + 0.5), v), pa);
+  vec3 b = pixelColor(colorMode(look(int(uSymB + 0.5), pb), int(uColB + 0.5), v), pb);
+  vec3 c = mix(a, b, uMix);
   c += c * c * uGlow;
-  c *= 1.0 - dot(v, v) * 0.9;
+  c *= 1.0 - dot(v, v) * 0.45;
+  c *= 1.0 - uDuck * 0.45;
   o = vec4(c, 1.0);
 }`;
 
@@ -346,6 +398,7 @@ resize();
  *  Audio
  * ------------------------------------------------------------------ */
 let actx = null, analyser = null, outGain = null;
+let voiceIn = null, voiceAn = null, vwave = null;
 let freq = null, wave = null;
 let mode = "none";       // none | mic
 let micStream = null, micNode = null;
@@ -360,6 +413,12 @@ function ensureAudio() {
   analyser.connect(outGain).connect(actx.destination);
   freq = new Uint8Array(analyser.frequencyBinCount);
   wave = new Float32Array(analyser.fftSize);
+  // A second, band-passed analyser hears mostly the voice range (300-3000 Hz).
+  voiceIn = actx.createBiquadFilter();
+  voiceIn.type = "bandpass"; voiceIn.frequency.value = 950; voiceIn.Q.value = 0.55;
+  voiceAn = actx.createAnalyser(); voiceAn.fftSize = 1024;
+  voiceIn.connect(voiceAn);
+  vwave = new Float32Array(voiceAn.fftSize);
 }
 
 function stopAll() {
@@ -400,6 +459,7 @@ function useStream(stream, newMode, label) {
   micStream = stream;
   micNode = actx.createMediaStreamSource(stream);
   micNode.connect(analyser);
+  micNode.connect(voiceIn);
   outGain.gain.value = 0;        // never play the mic back through the speakers
   mode = newMode; syncButtons();
   $("banner").hidden = true;
@@ -570,8 +630,11 @@ function analyse(now) {
  *  stand out as sharp peaks above their neighbours, while drums and noise
  *  in that range give a smooth spectrum. "Peakiness" measures exactly that.
  * ------------------------------------------------------------------ */
-const voice = { level: 0, tonal: 0, active: false, amt: 0, hue: 200, since: 0, changed: 0 };
+const voice = { level: 0, tonal: 0, conf: 0, score: 0, active: false, amt: 0, hue: 200, hz: 0, since: 0, changed: 0 };
+const lin = new Float32Array(1024);
+const clamp01 = x => Math.max(0, Math.min(1, x));
 function trackVoice(now, binHz) {
+  // 1) Peakiness of 250-3500 Hz: sung harmonics stick out above their neighbours.
   const lo = Math.round(250 / binHz), hi = Math.round(3500 / binHz);
   let sum = 0, peaks = 0;
   for (let k = lo; k < hi; k++) {
@@ -583,20 +646,40 @@ function trackVoice(now, binHz) {
   }
   const n = hi - lo;
   voice.level += (sum / (n * 255) - voice.level) * 0.08;
-  voice.tonal += (peaks / (n * 255) * 12 - voice.tonal) * 0.08;   // scaled so clear harmonics read near 1
-  // Pitch: the strongest bin between 90 and 1000 Hz, mapped onto the colour wheel by octave.
-  let best = 0, bestK = 0;
-  for (let k = Math.round(90 / binHz); k < Math.round(1000 / binHz); k++) if (freq[k] > best) { best = freq[k]; bestK = k; }
-  if (best > 60) {
-    const hz = bestK * binHz, target = ((Math.log2(hz / 90) * 360) % 360 + 360) % 360;
-    let d = target - voice.hue; d -= 360 * Math.round(d / 360);
-    voice.hue = (voice.hue + d * 0.05 + 360) % 360;
+  voice.tonal += (peaks / (n * 255) * 12 - voice.tonal) * 0.08;
+
+  // 2) Pitch with a harmonic product spectrum: multiply the spectrum by itself
+  //    squeezed 2x and 3x, so a voice's fundamental lines up with its overtones.
+  const kLo = Math.round(120 / binHz), kHi = Math.round(1000 / binHz);   // above the kick drum
+  for (let k = 1; k <= kHi * 3 && k < freq.length; k++) lin[k] = Math.pow(10, (-100 + freq[k] * 70 / 255) / 20);
+  let best = 0, bestK = 0, total = 0;
+  for (let k = kLo; k < kHi; k++) {
+    const h = lin[k] * lin[2 * k] * lin[3 * k];
+    total += h;
+    if (h > best) { best = h; bestK = k; }
   }
-  const on = voice.tonal > 0.62 && voice.level > 0.14;
-  const off = voice.tonal < 0.5 || voice.level < 0.09;
+  const conf = best > 0 ? Math.log10(best / (total / (kHi - kLo) + 1e-30)) : 0;   // how much the winner stands out
+  voice.conf += (conf - voice.conf) * 0.1;
+  if (conf > 1.0) {
+    // parabolic interpolation between bins for a smoother pitch
+    const a = lin[bestK - 1] || 0, b = lin[bestK], c = lin[bestK + 1] || 0;
+    const shift = (a - c) / (2 * (a - 2 * b + c) || 1);
+    const hz = (bestK + Math.max(-0.5, Math.min(0.5, shift))) * binHz;
+    voice.hz = voice.hz ? voice.hz + (hz - voice.hz) * 0.25 : hz;
+    const target = ((Math.log2(voice.hz / 90) * 360) % 360 + 360) % 360;
+    let d = target - voice.hue; d -= 360 * Math.round(d / 360);
+    voice.hue = (voice.hue + d * 0.08 + 360) % 360;
+  }
+
+  // 3) A smooth 0..1 "how much singing" score; the voice layer follows it.
+  // Peakiness does most of the work; a clear pitch adds a little on top.
+  const raw = voice.level < 0.06 ? 0 : clamp01(0.85 * clamp01((voice.tonal - 0.3) / 0.45) + 0.15 * clamp01((voice.conf - 1.2) / 1.0));
+  voice.score += (raw - voice.score) * 0.1;
+
+  // The "vocals" tag and the switch to vocal shapes still use on/off with hysteresis.
+  const on = voice.score > 0.5, off = voice.score < 0.3;
   if (on !== voice.active && (on || off)) {
     if (!voice.since) voice.since = now;
-    // Needs 0.6 s of singing to switch on and 1.5 s of quiet to switch off.
     if (now - voice.since > (on ? 600 : 1500)) {
       voice.active = on; voice.since = 0;
       $("vocal").hidden = !on;
@@ -606,6 +689,89 @@ function trackVoice(now, binHz) {
       }
     }
   } else voice.since = 0;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Voice layer: drawn on its own canvas over the music visuals.
+ *  A melody line traces the sung pitch over the last few seconds, and an
+ *  orb in the middle swells with the voice, coloured by its pitch.
+ * ------------------------------------------------------------------ */
+const vCanvas = document.getElementById("voiceLayer");
+const vctx = vCanvas.getContext("2d");
+const melody = [];               // recent { y, a, hue } samples, newest last
+const MELODY_LEN = 220;          // about 3.5 s at 60 fps
+function sizeVoiceLayer() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  vCanvas.width = Math.round(innerWidth * dpr); vCanvas.height = Math.round(innerHeight * dpr);
+}
+addEventListener("resize", sizeVoiceLayer);
+sizeVoiceLayer();
+
+function drawVoice(t, dt) {
+  const w = vCanvas.width, h = vCanvas.height, R = Math.min(w, h);
+  vctx.clearRect(0, 0, w, h);
+  const target = calm ? voice.score * 0.7 : voice.score;
+  voice.amt += (target - voice.amt) * Math.min(1, dt * 4);
+  // pitch 80-1000 Hz maps to 78%..22% of the height, by octave
+  const yOf = hz => h * (0.78 - 0.56 * clamp01(Math.log2(Math.max(120, hz) / 120) / Math.log2(1000 / 120)));
+  const last = melody[melody.length - 1];
+  melody.push({ y: voice.hz && voice.conf > 1.0 ? yOf(voice.hz) : (last ? last.y : h / 2), a: voice.score, hue: voice.hue });
+  if (melody.length > MELODY_LEN) melody.shift();
+  if (voice.amt < 0.02) return;
+
+  vctx.save();
+  vctx.globalCompositeOperation = "lighter";
+  vctx.lineCap = "round"; vctx.lineJoin = "round";
+
+  // Melody line: newest point on the right, scrolling left and fading out.
+  const x1 = w * 0.92, span = w * 0.84, stepX = span / MELODY_LEN;
+  for (const [width, alpha, blur, dy] of [[R / 40, 0.25, R / 25, 0], [R / 120, 1, R / 60, 0], [R / 300, 0.6, 0, -h * 0.035], [R / 300, 0.6, 0, h * 0.035]]) {
+    vctx.shadowBlur = blur;
+    for (let i = 1; i < melody.length; i++) {
+      const p0 = melody[i - 1], p1 = melody[i];
+      const fade = i / melody.length;
+      const a = alpha * voice.amt * fade * Math.max(0.15, p1.a);
+      if (a < 0.01) continue;
+      const xa = x1 - (melody.length - i) * stepX, xb = xa + stepX;
+      vctx.strokeStyle = `hsla(${p1.hue} 100% 65% / ${a})`;
+      vctx.shadowColor = `hsla(${p1.hue} 100% 60% / ${a})`;
+      vctx.lineWidth = width * (0.5 + p1.a);
+      vctx.beginPath(); vctx.moveTo(xa, p0.y + dy); vctx.lineTo(xb, p1.y + dy); vctx.stroke();
+    }
+  }
+  // the "pen" at the head of the melody
+  const head = melody[melody.length - 1];
+  vctx.shadowBlur = R / 40; vctx.shadowColor = `hsl(${voice.hue} 100% 60%)`;
+  vctx.strokeStyle = `hsla(${voice.hue} 100% 80% / ${voice.amt})`;
+  vctx.lineWidth = R / 300;
+  vctx.beginPath(); vctx.arc(x1, head.y, R / 90 + voice.level * R / 50, 0, Math.PI * 2); vctx.stroke();
+
+  // Voice strings: thin lines across the full width that vibrate with the
+  // band-passed voice signal, fanned out around the melody's height.
+  if (voiceAn) {
+    voiceAn.getFloatTimeDomainData(vwave);
+    const strings = 7, pts = 160, len = vwave.length;
+    for (let sIdx = 0; sIdx < strings; sIdx++) {
+      const off = (sIdx - (strings - 1) / 2) / ((strings - 1) / 2);      // -1..1
+      const baseY = head.y + off * h * 0.16;
+      const ampV = h * 0.22 * voice.amt * (1 - Math.abs(off) * 0.5);
+      const hue = (voice.hue + off * 40 + 360) % 360;
+      const a = voice.amt * (0.85 - Math.abs(off) * 0.45);
+      vctx.shadowBlur = R / 70; vctx.shadowColor = `hsla(${hue} 100% 60% / ${a})`;
+      vctx.strokeStyle = `hsla(${hue} 100% 75% / ${a})`;
+      vctx.lineWidth = R / (sIdx === (strings - 1) / 2 ? 140 : 300);
+      vctx.beginPath();
+      for (let k = 0; k <= pts; k++) {
+        const u = k / pts;
+        const sample = vwave[(Math.floor(u * (len - 1)) + sIdx * 23) % len];
+        const taper = Math.sin(u * Math.PI);                              // pinned at both ends, like a string
+        const x = u * w, y = baseY + sample * ampV * 4 * taper + Math.sin(u * 9 + t * 2 + sIdx) * ampV * 0.05;
+        k ? vctx.lineTo(x, y) : vctx.moveTo(x, y);
+      }
+      vctx.stroke();
+    }
+  }
+  vctx.restore();
 }
 
 /* ------------------------------------------------------------------ *
@@ -642,11 +808,12 @@ function trackMood(now, b, m, t) {
  *  Presets
  * ------------------------------------------------------------------ */
 const WARP_NAMES = ["Tunnel", "Spiral", "Ripple", "Petals", "Vortex", "Exhale", "Fractal", "Wormhole", "Liquid", "Mandala", "Shatter", "Hypno", "Dive"];
-const WAVE_NAMES = ["Scope", "Halo", "Lissajous", "Spectrum", "Starburst", "Helix", "Comet", "Rings", "Spirograph", "Bloom", "Fireflies", "Mesh", "Tube", "Grid World", "Cube Field", "Hyperspace", "Knot"];
+const WAVE_NAMES = ["Scope", "Halo", "Lissajous", "Spectrum", "Starburst", "Helix", "Comet", "Rings", "Spirograph", "Bloom", "Fireflies", "Mesh", "Tube", "Grid World", "Cube Field", "Hyperspace", "Knot", "Pixel Rain", "Sprites", "Pixel Burst", "Blocks EQ"];
 const SYM_NAMES = ["", "Mirror", "Quad", "Hex", "Octo", "Dodeca", "Swing"];
 const COLOR_NAMES = ["", "Rainbow", "Thermal", "Acid", "Neon"];
+const PIXEL_NAMES = ["", "Mosaic", "LED", "8-bit", "Glitch"];
 // Dense styles (filled bars, many rays) pile up light quickly, so they feed the loop more gently.
-const STYLE_GAIN = [1, 1, 0.75, 0.4, 0.45, 1, 0.8, 0.7, 0.6, 0.8, 0.75, 0.5, 0.65, 0.55, 0.7, 0.6, 0.8];
+const STYLE_GAIN = [1, 1, 0.75, 0.4, 0.45, 1, 0.8, 0.7, 0.6, 0.8, 0.75, 0.5, 0.65, 0.55, 0.7, 0.6, 0.8, 0.5, 0.7, 0.6, 0.45];
 
 const CURATED = [   // the opening three, before the music has set a mood
   { warp: 0,  waveStyle: 1,  sym: 0, color: 0, zoom: 0.965, rot: 0.006,  warpAmt: 0.6, decay: 0.955, hue: 0.010, glow: 0.5, drift: 1 },
@@ -657,12 +824,12 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 /* What each mood draws from. Numbers index WARP_NAMES, WAVE_NAMES, SYM_NAMES, COLOR_NAMES. */
 const MOODS = {
-  chill:   { warps: [8, 5, 6, 1, 7, 3, 8], waves: [1, 0, 2, 10, 9, 5, 16], sym: [0, 0, 1, 6, 3], color: [0, 0, 1, 2],
+  chill:   { warps: [8, 5, 6, 1, 7, 3, 8], waves: [1, 0, 2, 10, 9, 5, 16, 17], sym: [0, 0, 1, 6, 3], color: [0, 0, 1, 2], pix: [0, 0, 0, 0, 2, 3],
              zoom: [0.978, 0.992], decay: [0.958, 0.97], rot: [-0.006, 0.006], warpAmt: [0.3, 0.9], hue: [0.003, 0.010] },
-  groove:  { warps: [1, 9, 7, 11, 3, 10, 6, 2], waves: [8, 9, 16, 7, 4, 2, 11, 12], sym: [0, 0, 2, 3, 4, 5, 6], color: [0, 0, 1, 3, 4],
-             zoom: [0.962, 0.985], decay: [0.948, 0.962], rot: [-0.012, 0.012], warpAmt: [0.5, 1.2], hue: [0.006, 0.020] },
-  intense: { warps: [12, 0, 4, 12, 11, 10, 0], waves: [12, 13, 14, 15, 12, 15, 3, 4], sym: [0, 0, 0, 3, 5, 2], color: [0, 0, 1, 2, 4],
-             zoom: [0.95, 0.975], decay: [0.93, 0.955], rot: [-0.015, 0.015], warpAmt: [0.3, 0.9], hue: [0.010, 0.026] },
+  groove:  { warps: [1, 9, 7, 11, 3, 10, 6, 2], waves: [8, 9, 16, 7, 4, 2, 11, 12, 18, 20, 17], sym: [0, 0, 2, 3, 4, 5, 6], color: [0, 0, 1, 3, 4], pix: [0, 0, 0, 1, 2, 3, 4],
+             zoom: [0.962, 0.985], decay: [0.95, 0.964], rot: [-0.012, 0.012], warpAmt: [0.5, 1.2], hue: [0.006, 0.020] },
+  intense: { warps: [12, 0, 4, 12, 11, 10, 0], waves: [12, 13, 14, 15, 12, 15, 3, 4, 19, 20, 18], sym: [0, 0, 0, 3, 5, 2], color: [0, 0, 1, 2, 4], pix: [0, 0, 0, 1, 4, 4, 3],
+             zoom: [0.95, 0.975], decay: [0.935, 0.955], rot: [-0.015, 0.015], warpAmt: [0.3, 0.9], hue: [0.010, 0.026] },
 };
 function moodPreset(prev) {
   const M = MOODS[mood];
@@ -674,13 +841,13 @@ function moodPreset(prev) {
   return {
     warp: choose(M.warps, prev?.warp),
     waveStyle: choose(waves, prev?.waveStyle),
-    sym: pick(M.sym), color: pick(M.color),
+    sym: pick(M.sym), color: pick(M.color), pix: pick(M.pix),
     zoom: rnd(...M.zoom), rot: rnd(...M.rot), warpAmt: rnd(...M.warpAmt), decay: rnd(...M.decay),
     hue: rnd(...M.hue) * (Math.random() < 0.3 ? -1 : 1),
     glow: rnd(0.3, 0.75), drift: pick([0, 1, 2]),
   };
 }
-function presetName(p) { return [COLOR_NAMES[p.color], SYM_NAMES[p.sym], WARP_NAMES[p.warp], WAVE_NAMES[p.waveStyle]].filter(Boolean).join(" · "); }
+function presetName(p) { return [PIXEL_NAMES[p.pix || 0], COLOR_NAMES[p.color], SYM_NAMES[p.sym], WARP_NAMES[p.warp], WAVE_NAMES[p.waveStyle]].filter(Boolean).join(" · "); }
 
 const history = [];
 let histPos = -1;
@@ -780,6 +947,16 @@ const CUBES = Array.from({ length: 36 }, (_, i) => ({
 const STARS = Array.from({ length: 180 }, (_, i) => ({ a: seeded(i, 7) * Math.PI * 2, r: 0.3 + seeded(i, 8) * 2.4, z: seeded(i, 9) * 12 }));
 const CUBE_V = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
 const CUBE_E = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+/* Pixel sprites: random 7x7 creatures, mirrored left-right so they look alive. */
+const SPRITES = Array.from({ length: 8 }, (_, i) => {
+  const rows = [];
+  for (let y = 0; y < 7; y++) {
+    const half = [0, 1, 2, 3].map(x => seeded(i * 7 + y, x + 20) < (y === 0 || y === 6 ? 0.35 : 0.55));
+    rows.push([...half, half[2], half[1], half[0]]);
+  }
+  return rows;
+});
+let bursts = [];               // square particles thrown out on kicks
 const OCTA_V = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
 const OCTA_E = [[0,2],[0,3],[0,4],[0,5],[1,2],[1,3],[1,4],[1,5],[2,4],[2,5],[3,4],[3,5]];
 function rot3(v, ax, ay) {
@@ -789,14 +966,15 @@ function rot3(v, ax, ay) {
 }
 
 function drawWaves(t, dt) {
-  const w = FW, h = FH, cx = w / 2, cy = h / 2, R = Math.min(w, h);
+  // R sets the size of the line styles; a bit past the short side so they fill the screen.
+  const w = FW, h = FH, cx = w / 2, cy = h / 2, R = Math.min(w, h) * 1.3;
   wctx.globalCompositeOperation = "source-over";
   wctx.fillStyle = "#000"; wctx.fillRect(0, 0, w, h);
   wctx.globalCompositeOperation = "lighter";
   wctx.lineCap = "round"; wctx.lineJoin = "round";
 
   const energy = 0.5 + bands.bassRel * 0.35 + bands.beat * (calm ? 0.1 : 0.6);
-  const amp = R * 0.32 * (0.6 + 0.4 * energy);
+  const amp = R * 0.36 * (0.6 + 0.4 * energy);
   const lw = Math.max(1.2, R / 380) * (1 + bands.beat * (calm ? 0.2 : 1.2));
   const h1 = hueBase, h2 = hueBase + 140 + 40 * Math.sin(t * 0.2);
   const col = (hue, l) => `hsl(${hue % 360} 100% ${l}%)`;
@@ -1112,6 +1290,73 @@ function drawWaves(t, dt) {
         }
         break;
       }
+      case 17: { // Pixel Rain: columns of blocks falling, each lit by a spectrum band
+        const cols = 40, cell = w / cols, rowsN = Math.ceil(h / cell) + 1;
+        for (let i = 0; i < cols; i++) {
+          const band = spec[Math.floor((i / cols) * spec.length * 0.8)];
+          const speed = 0.6 + seeded(i, 30) * 1.4 + bands.trebRel * 0.8;
+          const head = ((t * speed * 6 + seeded(i, 31) * rowsN) % (rowsN + 8));
+          for (let k = 0; k < 8; k++) {
+            const row = Math.floor(head) - k;
+            if (row < 0 || row > rowsN) continue;
+            wctx.fillStyle = col(h1 + i * 4 + band * 80, (k ? 55 - k * 5 : 75) * (0.4 + band));
+            wctx.fillRect(i * cell + 1, row * cell + 1, cell - 2, cell - 2);
+          }
+        }
+        break;
+      }
+      case 18: { // Sprites: pixel creatures dance in a ring and hop on the beat
+        const n = SPRITES.length, px = Math.max(3, Math.round(R / 42)) * (1 + bands.beat * 0.3);
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2 + t * 0.35;
+          const hop = Math.abs(Math.sin(t * Math.PI / Math.max(0.3, beatGap) + i)) * R * 0.03 * (0.5 + bands.bassRel * 0.6);
+          const x0 = cx + Math.cos(a) * R * 0.3 - px * 3.5, y0 = cy + Math.sin(a) * R * 0.3 - px * 3.5 - hop;
+          wctx.fillStyle = col(h1 + i * 45, 60);
+          const frame = Math.floor(t * 4 + i) % 2;          // two-frame wiggle: swap the bottom row
+          SPRITES[i].forEach((row, y) => row.forEach((on, x) => {
+            const v = y === 6 && frame ? SPRITES[i][5][x] : on;
+            if (v) wctx.fillRect(x0 + x * px, y0 + y * px, px - 0.5, px - 0.5);
+          }));
+        }
+        break;
+      }
+      case 19: { // Pixel Burst: every kick throws out a cloud of square particles
+        if (bands.beat > 0.95) {
+          for (let k = 0; k < 60; k++) {
+            const a = Math.random() * Math.PI * 2, sp = R * (0.2 + Math.random() * 0.6);
+            bursts.push({ x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, hue: h1 + Math.random() * 90, size: 2 + Math.random() * 5 });
+          }
+          if (bursts.length > 900) bursts = bursts.slice(-900);
+        }
+        for (const b of bursts) {
+          b.x += b.vx * dt; b.y += b.vy * dt; b.vy += R * 0.15 * dt; b.vx *= 0.985; b.life -= dt * 0.7;
+          if (b.life <= 0) continue;
+          const sz = Math.max(1, Math.round(b.size * R / 400));
+          wctx.fillStyle = col(b.hue, 30 + b.life * 40);
+          wctx.fillRect(Math.round(b.x / sz) * sz, Math.round(b.y / sz) * sz, sz, sz);
+        }
+        bursts = bursts.filter(b => b.life > 0);
+        // a small pixel core so the screen isn't empty between kicks
+        const core = Math.round(R * (0.02 + bands.bassRel * 0.01));
+        wctx.fillStyle = col(h2, 60);
+        wctx.fillRect(cx - core, cy - core, core * 2, core * 2);
+        break;
+      }
+      case 20: { // Blocks EQ: a retro LED equalizer built from stacked squares
+        const bars = 24, gap = 3, bw = (w * 0.8) / bars, seg = Math.max(4, bw * 0.55), x0 = w * 0.1;
+        for (let i = 0; i < bars; i++) {
+          const v = spec[Math.floor((i / bars) * spec.length * 0.85)];
+          const lit = Math.round(v * 16);
+          for (let k = 0; k < lit; k++) {
+            const y = cy + h * 0.32 - k * (seg + gap);
+            wctx.fillStyle = k > 12 ? col(0, 55) : k > 9 ? col(50, 55) : col(h1 + i * 6, 50);
+            wctx.fillRect(x0 + i * bw + gap, y, bw - gap * 2, seg);
+            wctx.fillStyle = col(h1 + i * 6, 12);                // faint reflection below the floor
+            wctx.fillRect(x0 + i * bw + gap, cy + h * 0.32 + (k + 1) * (seg + gap) * 0.5, bw - gap * 2, seg * 0.4);
+          }
+        }
+        break;
+      }
     }
   };
   // While presets crossfade, both line styles are drawn, each at its share.
@@ -1120,29 +1365,6 @@ function drawWaves(t, dt) {
     wctx.globalAlpha = morph.mix; drawStyle(morph.to.waveStyle);
     wctx.globalAlpha = 1;
   } else drawStyle(morph.to.waveStyle);
-
-  // Voice aura: a glowing shape around the middle that moves with the singing;
-  // its colour follows the pitch of the voice.
-  voice.amt += ((voice.active ? 1 : 0) - voice.amt) * Math.min(1, dt * 2.5);
-  if (voice.amt > 0.02 && freq) {
-    const lo = 12, hi = 160, steps = 96, base = R * 0.13;
-    wctx.globalAlpha = voice.amt;
-    for (const [mul, light, width] of [[1, 62, 2.2], [1.18, 45, 1.2]]) {
-      wctx.strokeStyle = col(voice.hue, light);
-      wctx.lineWidth = lw * width;
-      wctx.beginPath();
-      for (let k = 0; k <= steps; k++) {
-        const u = k / steps, mirror = u < 0.5 ? u * 2 : (1 - u) * 2;   // mirrored, so the shape closes smoothly
-        const bin = lo + Math.floor(mirror * (hi - lo));
-        const r = (base + (freq[bin] / 255) * R * 0.18 * voice.level * 4) * mul;
-        const a = u * Math.PI * 2 - Math.PI / 2 + Math.sin(t * 0.4) * 0.3;
-        const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
-        k ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
-      }
-      wctx.stroke();
-    }
-    wctx.globalAlpha = 1;
-  }
 
   // beat sparks: a ring of dots on strong kicks
   if (bands.beat > 0.95 && !calm) {
@@ -1207,6 +1429,7 @@ function frame(now) {
   gl.uniform1f(U.uModeA, morph.from.warp);
   gl.uniform1f(U.uModeB, morph.to.warp);
   gl.uniform1f(U.uMix, mixNow);
+  gl.uniform1f(U.uFill, calm ? 0.6 : 1.0);
   gl.uniform1f(U.uDrift, live.drift);
   gl.uniform1f(U.uWaveGain, (calm ? 0.55 : 0.85) * ease(STYLE_GAIN[morph.from.waveStyle], STYLE_GAIN[morph.to.waveStyle], mixNow));
   gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1222,6 +1445,11 @@ function frame(now) {
   gl.uniform1f(S.uColA, morph.from.color || 0);
   gl.uniform1f(S.uColB, morph.to.color || 0);
   gl.uniform1f(S.uMix, mixNow);
+  gl.uniform1f(S.uPixA, morph.from.pix || 0);
+  gl.uniform1f(S.uPixB, morph.to.pix || 0);
+  gl.uniform2f(S.uRes, W, H);
+  gl.uniform1f(S.uBass, Math.max(0, bands.bassRel - 1) * c);
+  gl.uniform1f(S.uDuck, voice.amt);
   gl.uniform1f(S.uBeat, bands.beat * c);
   gl.uniform1f(S.uAspect, aspect);
   gl.uniform1f(S.uTime, t);
@@ -1230,6 +1458,7 @@ function frame(now) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   cur = 1 - cur;
+  drawVoice(t, dt);
 
   meterBars[0].style.height = 2 + Math.min(24, bands.bass * 34) + "px";
   meterBars[1].style.height = 2 + Math.min(24, bands.mid * 44) + "px";

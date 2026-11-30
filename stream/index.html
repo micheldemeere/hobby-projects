@@ -223,6 +223,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       </div>
       <select id="genre" aria-label="Genre"><option value="0">Alle genres</option></select>
     </div>
+    <div class="svc-filter disc-svc" id="disc-svc-filter" role="group" aria-label="Ontdekken op"></div>
     <p class="status" id="disc-status" aria-live="polite"></p>
     <ul class="hits" id="disc"></ul>
     <button class="btn more" id="more" type="button" hidden>Meer laden</button>
@@ -306,8 +307,13 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     const a = activeServices();
     return a.length === myServices().length ? "jouw diensten" : a.map(s => s.name).join(" of ");
   };
+  // The service filter appears twice with one shared choice: in the search popup (with Voor kinderen)
+  // and under the Ontdekken filters (without it; Ontdekken has its own Alles | Kids).
   function renderFilter() {
-    const box = document.getElementById("svc-filter");
+    renderFilterInto(document.getElementById("svc-filter"), true);
+    renderFilterInto(document.getElementById("disc-svc-filter"), false);
+  }
+  function renderFilterInto(box, withKids) {
     const s = myServices();
     box.hidden = s.length < 2;
     const allOn = activeServices().length === s.length;
@@ -325,7 +331,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
         const next = allOn ? [x.id] : filter.includes(x.id) ? filter.filter(i => i !== x.id) : [...filter, x.id];
         setFilter(next.length === s.length ? [] : next);
       }, { bg: (LOOKS[x.id] || {}).bg || x.c, fg: (LOOKS[x.id] || {}).fg || "#fff" }, x)),
-      Object.assign(chip("Voor kinderen", kids, () => setKids(!kids)), { className: "kids" }),
+      withKids ? Object.assign(chip("Voor kinderen", kids, () => setKids(!kids)), { className: "kids" }) : "",
     );
   }
   // Kids filter: only family/kids titles (TMDB genres), and never horror, thriller, crime or war.
@@ -586,13 +592,13 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     if (!ids.length) { status.textContent = "Kies eerst je diensten via Mijn diensten."; return; }
     const seq = ++disc.seq;
     status.textContent = "Laden…";
-    const data = await api(`discover.php?type=${disc.type}&sort=${disc.sort}&genre=${disc.genre}&page=${disc.page}&services=${ids.join(",")}${kids || disc.age === "kids" ? "&kids=1" : ""}${disc.age === "kids" && disc.sort === "popular" ? "&recent=1" : ""}`);
+    const data = await api(`discover.php?type=${disc.type}&sort=${disc.sort}&genre=${disc.genre}&page=${disc.page}&services=${ids.join(",")}${disc.age === "kids" ? "&kids=1" : ""}${disc.age === "kids" && disc.sort === "popular" ? "&recent=1" : ""}`);
     if (seq !== disc.seq) return;
     if (data.error) { status.textContent = data.error; return; }
     const missing = (data.missing || []).map(id => byId[id]?.name).filter(Boolean);
     status.textContent = (grid.children.length || (data.results || []).length ? "" : "Niets gevonden met deze filters. ")
       + (missing.length ? `TMDB kent ${missing.join(" en ")} niet als dienst in Nederland, dus die ${missing.length > 1 ? "staan" : "staat"} hier niet tussen.` : "");
-    grid.append(...(data.results || []).map(r => ({ r, on: onActive(r.stream) })).filter(c => c.on.length && kidsOk(c.r) && (disc.age !== "kids" || isKidsTitle(c.r))).map(c => makeCard(c.r, c.on)));
+    grid.append(...(data.results || []).map(r => ({ r, on: onActive(r.stream) })).filter(c => c.on.length && (disc.age !== "kids" || isKidsTitle(c.r))).map(c => makeCard(c.r, c.on)));
     disc.pages = data.pages || 1;
     btn.hidden = disc.page >= disc.pages;
   }

@@ -91,6 +91,15 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .results .jw { border-style: dashed; }
 .status { margin: 0; color: var(--muted); font-size: 14px; }
 .status:empty { display: none; }
+/* Titles found but not on your services (or outside your filter), with the reason; tap opens the title. */
+.why { display: grid; gap: 6px; }
+.why .lbl { margin: 0; font: 500 12px/1.3 var(--mono); color: var(--muted); }
+.why button { justify-self: start; text-align: left; border: 0; background: none; padding: 4px 0; cursor: pointer; color: var(--muted); font: 14px/1.4 var(--body); }
+.why button b { color: var(--ink); font-weight: 500; }
+.why button:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.sugg li.off { opacity: .7; }
+.sugg li.sep { grid-template-columns: 1fr; cursor: default; padding: 8px 8px 2px; font: 500 11px/1 var(--mono); color: var(--muted); }
+.sugg li.sep:hover { background: none; }
 .sub-label { margin: 6px 0 0; font: 500 12px/1 var(--mono); color: var(--muted); }
 .hits { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
 .hit { display: grid; grid-template-rows: auto 1fr; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
@@ -202,6 +211,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     </form>
     <p class="status" id="hits-status" aria-live="polite"></p>
     <ul class="hits" id="hits"></ul>
+    <div class="why" id="hits-why" hidden></div>
     <p class="sub-label" id="results-label" hidden>Of zoek zelf op een dienst</p>
     <div class="results" id="results"></div>
   </section>
@@ -397,6 +407,17 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   };
   const onMine = names => myServices().filter(s => (names || []).some(n => PROVIDER_MATCH[s.id]?.test(n)));
   const onActive = names => activeServices().filter(s => (names || []).some(n => PROVIDER_MATCH[s.id]?.test(n)));
+  // Why a found title isn't shown among your results.
+  function whyNot(r) {
+    const mineHere = onMine(r.stream);
+    const offInFilter = mineHere.filter(s => !activeServices().includes(s));
+    if (offInFilter.length && kidsOk(r)) return `op ${offInFilter.map(s => s.name).join(" en ")}, maar ${offInFilter.length > 1 ? "die staan" : "die staat"} uit in je filter`;
+    if (mineHere.length) return "geen kindertitel";
+    const others = (r.stream || []).filter(n => !isMine(n));
+    if (others.length) return `alleen op ${others.slice(0, 3).join(", ")} (geen abonnement)`;
+    if ((r.paid || []).length) return `alleen te huur of te koop: ${r.paid.slice(0, 3).join(", ")}`;
+    return "nu nergens te zien in Nederland";
+  }
   const isMine = name => myServices().some(s => PROVIDER_MATCH[s.id]?.test(name));
 
   async function api(path) {
@@ -482,7 +503,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   async function searchTitles(raw) {
     const status = document.getElementById("hits-status"), hits = document.getElementById("hits");
     const seq = ++searchSeq;
-    hits.replaceChildren();
+    hits.replaceChildren(); renderWhy([]);
     if (!raw) { status.textContent = ""; return; }
     status.textContent = "Zoeken…";
     const data = await api(`search.php?q=${encodeURIComponent(raw)}`);
@@ -491,12 +512,22 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     const all = data.results || [];
     const cards = all.map(r => ({ r, on: onActive(r.stream) })).filter(c => c.on.length && kidsOk(c.r));
     const where = filterLabel();
-    const hidden = all.length - cards.length;
     status.textContent = cards.length
-      ? `${cards.length} ${kids ? "kinder" : ""}${cards.length === 1 ? "titel" : "titels"} op ${where}.` + (hidden ? ` ${hidden} andere ${hidden === 1 ? "valt" : "vallen"} buiten je filter.` : "")
-      : `Geen ${kids ? "kindertitels" : "titels"} op ${where} voor “${raw}”.` + (hidden ? ` (${hidden} ${hidden === 1 ? "titel valt" : "titels vallen"} buiten je filter.)` : "");
+      ? `${cards.length} ${kids ? "kinder" : ""}${cards.length === 1 ? "titel" : "titels"} op ${where}.`
+      : `Geen ${kids ? "kindertitels" : "titels"} op ${where} voor “${raw}”.`;
     hits.replaceChildren(...cards.map(({ r, on }) => makeCard(r, on)));
+    renderWhy(all.filter(r => !cards.some(c => c.r === r)));
   }
+  // Up to five found titles that aren't shown, each with the reason (tap opens the title page).
+  function renderWhy(rest) {
+    const box = document.getElementById("hits-why");
+    box.hidden = !rest.length;
+    if (!rest.length) { box.replaceChildren(); return; }
+    box.replaceChildren(el("p", { className: "lbl", textContent: "Wel gevonden, maar niet bij je resultaten:" }),
+      ...rest.slice(0, 5).map(r => el("button", { type: "button", onclick() { openTitle(r); } },
+        [el("b", { textContent: r.title + (r.year ? ` (${r.year})` : "") }), ` · ${whyNot(r)}`])));
+  }
+
   document.getElementById("search").addEventListener("submit", e => {
     e.preventDefault();
     const raw = document.getElementById("q").value.trim();
@@ -526,16 +557,22 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     else { renderResults(raw); searchTitles(raw); }
   }
   function showSugg(allItems, raw) {
-    const items = allItems.filter(r => onActive(r.stream).length && kidsOk(r)).slice(0, raw.length <= 2 ? 20 : 6);
+    const mineItems = allItems.filter(r => onActive(r.stream).length && kidsOk(r)).slice(0, raw.length <= 2 ? 20 : 6);
+    const others = allItems.filter(r => !mineItems.includes(r)).slice(0, 3);
+    const items = [...mineItems, ...others];
     suggItems = items;
-    const opts = items.map((r, i) => el("li", { id: `sugg-${i}`, role: "option", ariaSelected: "false",
-      onmousedown(e) { e.preventDefault(); }, onclick() { pick(i); } }, [
-      r.thumb ? el("img", { src: r.thumb, alt: "", loading: "lazy" }) : el("span", { className: "nothumb" }),
-      el("span", {}, [el("span", { className: "t", textContent: r.title }),
-        el("span", { className: "m", textContent: [r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ") })]),
-      el("span", { className: "badges", ariaLabel: `Op ${onActive(r.stream).map(x => x.name).join(", ")}` }, onActive(r.stream).slice(0, 3).map(badge)),
-    ]));
-    if (!items.length) opts.push(el("li", { className: "none", role: "presentation", textContent: `Geen ${kids ? "kindertitels" : "suggesties"} op ${filterLabel()}.` }));
+    const opts = items.map((r, i) => {
+      const off = i >= mineItems.length;
+      return el("li", { id: `sugg-${i}`, role: "option", ariaSelected: "false", className: off ? "off" : "",
+        onmousedown(e) { e.preventDefault(); }, onclick() { pick(i); } }, [
+        r.thumb ? el("img", { src: r.thumb, alt: "", loading: "lazy" }) : el("span", { className: "nothumb" }),
+        el("span", {}, [el("span", { className: "t", textContent: r.title }),
+          el("span", { className: "m", textContent: off ? whyNot(r) : [r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ") })]),
+        off ? "" : el("span", { className: "badges", ariaLabel: `Op ${onActive(r.stream).map(x => x.name).join(", ")}` }, onActive(r.stream).slice(0, 3).map(badge)),
+      ]);
+    });
+    if (others.length) opts.splice(mineItems.length, 0, el("li", { className: "sep", role: "presentation", textContent: "Niet in je resultaten" }));
+    if (!mineItems.length) opts.unshift(el("li", { className: "none", role: "presentation", textContent: `Geen ${kids ? "kindertitels" : "suggesties"} op ${filterLabel()}.` }));
     opts.push(el("li", { id: `sugg-${items.length}`, role: "option", ariaSelected: "false", className: "all",
       textContent: `Alle resultaten voor “${raw}” →`, onmousedown(e) { e.preventDefault(); }, onclick() { pick(items.length); } }));
     sugg.replaceChildren(...opts);

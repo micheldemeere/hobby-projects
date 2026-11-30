@@ -122,6 +122,11 @@ function watch_names(array $prov): array {
     return array_values(array_unique(array_merge(provider_names($prov, 'flatrate'), provider_names($prov, 'free'), provider_names($prov, 'ads'))));
 }
 
+// Where a title can only be rented or bought.
+function paid_names(array $prov): array {
+    return array_values(array_unique(array_merge(provider_names($prov, 'rent'), provider_names($prov, 'buy'))));
+}
+
 // Search TMDB and add where each film/series streams in the Netherlands, most popular first.
 // Very short queries (1-2 letters) look at two result pages, so enough remain after filtering to your services.
 function search_with_providers(string $q): array {
@@ -144,7 +149,7 @@ function search_with_providers(string $q): array {
     $out = [];
     foreach ($items as $i => $r) {
         $prov = $provs[$i]['results'][COUNTRY] ?? [];
-        $out[] = ['r' => $r, 'stream' => watch_names($prov), 'link' => (string)($prov['link'] ?? '')];
+        $out[] = ['r' => $r, 'stream' => watch_names($prov), 'paid' => paid_names($prov), 'link' => (string)($prov['link'] ?? '')];
     }
     return $out;
 }

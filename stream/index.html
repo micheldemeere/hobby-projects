@@ -56,6 +56,7 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .svc-filter .lbl { font: 500 12px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
 .svc-filter button { display: inline-flex; align-items: center; gap: 7px; font: 600 13px/1 var(--body); border-radius: 999px; padding: 9px 14px; cursor: pointer;
   border: 1px solid var(--line); background: var(--surface); color: var(--muted); }
+.svc-filter button.clear { border-color: transparent; background: none; color: var(--accent); padding-inline: 8px; text-decoration: underline; text-underline-offset: 3px; }
 .svc-filter button.kids::before { content: "★"; color: #ffb703; }
 .svc-filter button.kids[aria-pressed="true"]::before { color: currentColor; }
 .svc-filter button .badge { width: 20px; height: 20px; margin: -4px 0 -4px -8px; border-radius: 50%; }
@@ -321,11 +322,17 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       return b;
     };
     // Each service is switched on and off on its own; with none switched on you see all your services.
+    // "Alles wissen" at the end switches every filter in this row off; it only shows when something is on.
+    const anyOn = activeServices().length < s.length || (withKids && kids);
+    const clear = el("button", { type: "button", className: "clear", textContent: "Alles wissen", onclick() {
+      if (withKids && kids) { kids = false; store("stream-kids", kids); }
+      setFilter([]);
+    } });
     box.replaceChildren(
-      el("span", { className: "lbl", textContent: "Toon" }),
       ...s.map(x => chip(x.name, filter.includes(x.id), () =>
         setFilter(filter.includes(x.id) ? filter.filter(i => i !== x.id) : [...filter, x.id]), x)),
       withKids ? Object.assign(chip("Voor kinderen", kids, () => setKids(!kids)), { className: "kids" }) : "",
+      anyOn ? clear : "",
     );
   }
   // Kids filter: only family/kids titles (TMDB genres), and never horror, thriller, crime or war.

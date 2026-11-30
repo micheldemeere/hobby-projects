@@ -167,7 +167,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     { id: "prime",    name: "Prime Video",   c: "#0f79af", home: "https://www.primevideo.com/",    search: q => `https://www.primevideo.com/search?phrase=${q}` },
     { id: "videoland",name: "Videoland",     c: "#c4122f", home: "https://www.videoland.com/" },
     { id: "hbo",      name: "HBO Max",       c: "#3b1a8f", home: "https://www.hbomax.com/",          search: q => `https://www.hbomax.com/search/result?q=${q}` },
-    { id: "sky",      name: "SkyShowtime",   c: "#1c2a6b", home: "https://www.skyshowtime.com/" },
+    { id: "sky",      name: "SkyShowtime",   c: "#1c2a6b", home: "https://www.skyshowtime.com/",     searchPage: "https://www.skyshowtime.com/watch/search" },
     { id: "apple",    name: "Apple TV+",     c: "#2b2b2e", home: "https://tv.apple.com/nl",        search: q => `https://tv.apple.com/nl/search?term=${q}` },
     { id: "npo",      name: "NPO Plus",      c: "#e2600b", home: "https://npo.nl/start" },
     { id: "crunchy",  name: "Crunchyroll",   c: "#d4560a", home: "https://www.crunchyroll.com/",   search: q => `https://www.crunchyroll.com/search?q=${q}` },
@@ -207,8 +207,8 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     if (!raw) { box.replaceChildren(); return; }
     const q = encodeURIComponent(raw);
     const links = myServices().map(s => {
-      const a = el("a", { href: s.search ? s.search(q) : s.home, ...ext },
-        [el("span", { className: "dot" }), s.search ? s.name : `${s.name} (open)`]);
+      const a = el("a", { href: s.search ? s.search(q) : (s.searchPage || s.home), ...ext },
+        [el("span", { className: "dot" }), s.search ? s.name : s.searchPage ? `${s.name} (zoekpagina)` : `${s.name} (open)`]);
       a.firstChild.style.background = s.c;
       return a;
     });
@@ -220,7 +220,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     document.getElementById("list").replaceChildren(...list.map((it, i) => {
       const s = byId[it.svc];
       const q = encodeURIComponent(it.title);
-      const href = s ? (s.search ? s.search(q) : s.home) : `https://www.justwatch.com/nl/zoeken?q=${q}`;
+      const href = s ? (s.search ? s.search(q) : (s.searchPage || s.home)) : `https://www.justwatch.com/nl/zoeken?q=${q}`;
       const bar = el("span", { className: "bar" }); bar.style.setProperty("--c", s ? s.c : "var(--line)");
       return el("li", { className: "item" }, [
         bar,

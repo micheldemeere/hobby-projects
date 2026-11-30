@@ -717,7 +717,9 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     const data = await api(`discover.php?type=${disc.type}&sort=${disc.sort}&genre=${disc.genre}&page=${disc.page}&services=${ids.join(",")}${kids ? "&kids=1" : ""}`);
     if (seq !== disc.seq) return;
     if (data.error) { status.textContent = data.error; return; }
-    status.textContent = grid.children.length || (data.results || []).length ? "" : "Niets gevonden met deze filters.";
+    const missing = (data.missing || []).map(id => byId[id]?.name).filter(Boolean);
+    status.textContent = (grid.children.length || (data.results || []).length ? "" : "Niets gevonden met deze filters. ")
+      + (missing.length ? `TMDB kent ${missing.join(" en ")} niet als dienst in Nederland, dus die ${missing.length > 1 ? "staan" : "staat"} hier niet tussen.` : "");
     grid.append(...(data.results || []).map(r => ({ r, on: onActive(r.stream) })).filter(c => c.on.length && kidsOk(c.r)).map(c => makeCard(c.r, c.on)));
     disc.pages = data.pages || 1;
     btn.hidden = disc.page >= disc.pages;

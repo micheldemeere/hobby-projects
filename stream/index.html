@@ -52,7 +52,7 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
 .search { display: flex; gap: 8px; }
-.svc-filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: -16px; }
+.svc-filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .svc-filter .lbl { font: 500 12px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
 .svc-filter button { display: inline-flex; align-items: center; gap: 7px; font: 600 13px/1 var(--body); border-radius: 999px; padding: 9px 14px; cursor: pointer;
   border: 1px solid var(--line); background: var(--surface); color: var(--muted); }
@@ -178,8 +178,6 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     <h1>Stream 1</h1>
   </header>
 
-  <div class="svc-filter" id="svc-filter" role="group" aria-label="Toon alleen titels van"></div>
-
   <section aria-labelledby="search-title">
     <h2 id="search-title">Zoeken</h2>
     <form class="search" id="search" role="search">
@@ -190,6 +188,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       </div>
       <button class="btn primary" type="submit">Zoek</button>
     </form>
+    <div class="svc-filter" id="svc-filter" role="group" aria-label="Toon alleen titels van"></div>
     <p class="status" id="hits-status" aria-live="polite"></p>
     <ul class="hits" id="hits"></ul>
     <p class="sub-label" id="results-label" hidden>Of zoek zelf op een dienst</p>
@@ -199,6 +198,10 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   <section aria-labelledby="disc-title">
     <h2 id="disc-title">Ontdekken op jouw diensten</h2>
     <div class="filters">
+      <div class="seg" role="group" aria-label="Voor wie">
+        <button type="button" data-age="all" aria-pressed="true">Alles</button>
+        <button type="button" data-age="kids" aria-pressed="false" title="Alleen kinder- en familietitels; bij Populair van de laatste 2 jaar">Kids</button>
+      </div>
       <div class="seg" role="group" aria-label="Sorteren">
         <button type="button" data-sort="popular" aria-pressed="true">Populair</button>
         <button type="button" data-sort="new" aria-pressed="false">Nieuw</button>
@@ -206,10 +209,6 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       <div class="seg" role="group" aria-label="Soort">
         <button type="button" data-type="movie" aria-pressed="true">Films</button>
         <button type="button" data-type="tv" aria-pressed="false">Series</button>
-      </div>
-      <div class="seg" role="group" aria-label="Voor wie">
-        <button type="button" data-age="all" aria-pressed="true">Alles</button>
-        <button type="button" data-age="kids" aria-pressed="false" title="Alleen kinder- en familietitels; bij Populair van de laatste 2 jaar">Kids</button>
       </div>
       <select id="genre" aria-label="Genre"><option value="0">Alle genres</option></select>
     </div>

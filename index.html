@@ -109,6 +109,21 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
           </div>
         </a>
       </li>
+      <li>
+        <a class="project" href="dbz-kai/">
+          <canvas class="preview" id="preview-kai" width="440" height="330" aria-hidden="true"></canvas>
+          <div class="info">
+            <h3>Dragon Ball Z Kai Kijkgids</h3>
+            <p>Een anime-portaal voor alleen Kai: waar je hem in jouw land legaal kunt streamen, de sagas op volgorde, en een afvinklijst voor alle 167 afleveringen.</p>
+            <ul class="tags">
+              <li>Anime</li>
+              <li>Streaming</li>
+              <li>Kijklijst</li>
+            </ul>
+            <span class="go">Open de kijkgids →</span>
+          </div>
+        </a>
+      </li>
     </ul>
   </section>
 
@@ -159,6 +174,47 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   }
   if (still) { for (let i = 0; i < 40; i++) frame(2000 + i * 16); }
   else requestAnimationFrame(frame);
+})();
+
+(() => {
+  // Kai preview: a pulsing energy aura with speed lines, drawn in code (no show artwork).
+  const c = document.getElementById("preview-kai");
+  const x = c && c.getContext("2d");
+  if (!x) return;
+  const W = c.width, H = c.height, cx = W / 2, cy = H * 0.56;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const lines = Array.from({ length: 70 }, () => ({ a: Math.random() * Math.PI * 2, s: 0.4 + Math.random(), o: Math.random() }));
+  function frame(t) {
+    t /= 1000;
+    x.fillStyle = "#120a04"; x.fillRect(0, 0, W, H);
+    x.globalCompositeOperation = "lighter";
+    for (const l of lines) {
+      const p = (l.o + t * l.s * 0.6) % 1, r0 = 30 + p * 260;
+      x.strokeStyle = `rgba(255, ${150 + 80 * l.s | 0}, 60, ${0.5 * (1 - p)})`;
+      x.lineWidth = 1.5;
+      x.beginPath(); x.moveTo(cx + Math.cos(l.a) * r0, cy + Math.sin(l.a) * r0 * 0.8);
+      x.lineTo(cx + Math.cos(l.a) * (r0 + 40), cy + Math.sin(l.a) * (r0 + 40) * 0.8); x.stroke();
+    }
+    for (let j = 0; j < 3; j++) {
+      x.fillStyle = `hsla(${32 + j * 10}, 100%, ${55 + j * 10}%, 0.35)`;
+      x.beginPath();
+      for (let k = 0; k <= 60; k++) {
+        const u = k / 60, a = Math.PI * (0.05 + 0.9 * u) + Math.PI;
+        const flick = 1 + 0.18 * Math.sin(u * 18 + t * 9 + j) + 0.08 * Math.sin(t * 3);
+        const r = (90 - j * 22) * flick;
+        const px = cx + Math.cos(a) * r * 0.7, py = cy + Math.sin(a) * r * (1.5 - j * 0.1);
+        k ? x.lineTo(px, py) : x.moveTo(px, py);
+      }
+      x.quadraticCurveTo(cx, cy + 60, cx - (90 - j * 22) * 0.7, cy - 4);
+      x.fill();
+    }
+    x.fillStyle = "rgba(255, 245, 220, .9)";
+    x.beginPath(); x.ellipse(cx, cy - 10, 10, 26, 0, 0, Math.PI * 2); x.fill();
+    x.globalCompositeOperation = "source-over";
+    if (!still) requestAnimationFrame(frame);
+  }
+  frame(still ? 1200 : 0);
+  if (!still) requestAnimationFrame(frame);
 })();
 </script>
 </body>

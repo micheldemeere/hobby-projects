@@ -108,6 +108,7 @@ body.ui-on .keys { opacity: 1; }
     <span class="vh">Microphone</span>
     <select id="devSel"></select>
   </label>
+  <button id="bStyle" type="button" aria-pressed="false" title="Switch between the psychedelic and the op art style (O)">Style: Psychedelic</button>
   <button id="bNext" type="button">Next preset</button>
   <button id="bAuto" type="button" aria-pressed="true">Auto-cycle</button>
   <button id="bCalm" type="button" aria-pressed="false">Calm mode</button>
@@ -118,7 +119,7 @@ body.ui-on .keys { opacity: 1; }
 </div>
 
 
-<div class="keys"><kbd>Space</kbd> next &nbsp;<kbd>B</kbd> previous &nbsp;<kbd>A</kbd> auto &nbsp;<kbd>C</kbd> calm &nbsp;<kbd>F</kbd> fullscreen &nbsp;<kbd>H</kbd> hide controls &nbsp;<kbd>Click</kbd> next</div>
+<div class="keys"><kbd>Space</kbd> next &nbsp;<kbd>B</kbd> previous &nbsp;<kbd>A</kbd> auto &nbsp;<kbd>C</kbd> calm &nbsp;<kbd>F</kbd> fullscreen &nbsp;<kbd>H</kbd> hide controls &nbsp;<kbd>O</kbd> style &nbsp;<kbd>Click</kbd> next</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="banner" id="banner" role="alert" hidden><span id="bannerText"></span><button id="bannerClose" type="button" aria-label="Dismiss">✕</button></div>
 <div class="tap" id="tap" hidden>Click anywhere to start</div>
@@ -348,7 +349,69 @@ function program(fs) {
   for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i).name; u[name] = gl.getUniformLocation(p, name); }
   return { p, u };
 }
+// The Op Art style: black-and-white optical-illusion patterns, drawn fresh each
+// frame (no feedback), two scenes blended while one turns into the next.
+const OPART = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform vec2 uRes;
+uniform float uTime, uBass, uMid, uTreb, uBeat, uSceneA, uSceneB, uMix, uRGB, uDuck, uVoiceY, uTint;
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+// Crisp black/white edge with exactly one pixel of anti-aliasing.
+float edge(float v){ float w = fwidth(v) + 1e-4; return smoothstep(-w, w, v); }
+float scene(vec2 p, int s, float t){
+  float r = length(p), a = atan(p.y, p.x);
+  if (s == 0) {          // Hypnotic spiral
+    return sin(6.0 * a + 22.0 * log(r + 1e-3) - t * 4.0);
+  } else if (s == 1) {   // Moire rings: two ring sets drifting through each other
+    vec2 o1 = 0.18 * vec2(sin(t * 0.37), cos(t * 0.29)), o2 = -o1;
+    return sin(length(p - o1) * 70.0 - t * 2.0) * sin(length(p - o2) * 70.0 + t * 2.0);
+  } else if (s == 2) {   // Bulge: straight stripes swelling around a sphere that breathes with the bass
+    float b = exp(-r * r * 4.0) * (0.7 + uBass * 0.8);
+    float y = p.y / (1.0 + b * 1.6);
+    return sin(y * 60.0 + sin(p.x * 2.0 + t * 0.6) * 1.5 - t * 2.0);
+  } else if (s == 3) {   // Flower: twelve petals rippling outward
+    return sin(r * 30.0 - t * 3.0 + 1.6 * cos(a * 12.0 + t * 0.4) * (1.0 + uBass * 0.6));
+  } else if (s == 4) {   // Fluid: marbled stripes in a slow flow
+    vec2 q = p * 2.5;
+    q += 0.6 * vec2(sin(q.y * 1.3 + t * 0.7), cos(q.x * 1.7 - t * 0.6));
+    q += 0.4 * vec2(sin(q.y * 2.9 - t * 0.9), cos(q.x * 2.3 + t * 0.8));
+    return sin(q.x * 9.0 + q.y * 4.0);
+  } else if (s == 5) {   // Tunnel: a checkerboard rushing toward you
+    float u = 0.35 / (r + 0.02) + t * 1.4;
+    return sin(u * 6.2831853) * sin(a * 10.0 + t * 0.5) * smoothstep(0.0, 0.12, r);
+  } else if (s == 6) {   // Moire grids: two fine gratings at a slowly changing angle
+    float g1 = sin(p.y * 160.0), g2 = sin((rot(0.06 + 0.05 * sin(t * 0.3) + uBeat * 0.03) * p).y * 160.0);
+    float b1 = step(0.0, g1), b2 = step(0.0, g2);
+    return (b1 + b2 - 2.0 * b1 * b2) - 0.5;   // XOR of the two gratings shows the moire
+  } else {               // Chevrons: zigzag waves flowing across
+    float zz = abs(fract(p.x * 3.0 + t * 0.15) - 0.5) * 6.0;
+    return sin(p.y * 28.0 + zz * (1.0 + uMid * 0.5) + sin(p.x * 1.5 + t) * 2.0 - t * 2.0);
+  }
+}
+float look(vec2 p, float t){
+  return mix(edge(scene(p, int(uSceneA + 0.5), t)), edge(scene(p, int(uSceneB + 0.5), t)), uMix);
+}
+void main(){
+  vec2 p = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
+  p *= 1.0 - uBass * 0.06 - uBeat * 0.04;            // the whole pattern pulses with the bass
+  p = rot(uTime * 0.03) * p;
+  float t = uTime;
+  // RGB experiments: each channel sees the pattern at a slightly different scale.
+  float k = uRGB * (0.012 + uBeat * 0.02);
+  vec3 c = vec3(look(p * (1.0 + k), t), look(p, t), look(p * (1.0 - k), t));
+  // an optional colour wash, kept subtle
+  vec3 tint = 0.5 + 0.5 * cos(6.2831853 * (vec3(0.0, 0.33, 0.67) + uTime * 0.05 + length(p) * 0.4));
+  c = mix(c, c * tint * 1.3, uTint);
+  float band = exp(-pow((vUv.y - uVoiceY) / 0.2, 2.0));
+  c *= 1.0 - uDuck * (0.45 + 0.45 * band);           // the voice steps in front
+  vec2 v = vUv - 0.5;
+  c *= 1.0 - dot(v, v) * 0.35;
+  o = vec4(c, 1.0);
+}`;
+
 const warpProg = program(WARP);
+const opProg = program(OPART);
 const showProg = program(SHOW);
 
 const vbo = gl.createBuffer();
@@ -871,6 +934,8 @@ const MOODS = {
   intense: { warps: [12, 0, 4, 12, 11, 10, 0], waves: [12, 13, 14, 15, 12, 15, 3, 4, 19, 20, 18], sym: [0, 0, 0, 3, 5, 2], color: [0, 0, 1, 2, 4], pix: [0, 0, 0, 1, 4, 4, 3],
              zoom: [0.95, 0.975], decay: [0.935, 0.955], rot: [-0.015, 0.015], warpAmt: [0.3, 0.9], hue: [0.010, 0.026] },
 };
+const OP_NAMES = ["Spiral", "Moire Rings", "Bulge", "Flower", "Fluid", "Tunnel", "Moire Grid", "Chevrons"];
+const OP_MOODS = { chill: [4, 2, 1, 7, 6, 3], groove: [0, 3, 5, 1, 7, 2, 4], intense: [0, 5, 3, 6, 1, 0, 5] };
 function moodPreset(prev) {
   const M = MOODS[mood];
   let waves = M.waves.slice();
@@ -885,9 +950,16 @@ function moodPreset(prev) {
     zoom: rnd(...M.zoom), rot: rnd(...M.rot), warpAmt: rnd(...M.warpAmt), decay: rnd(...M.decay),
     hue: rnd(...M.hue) * (Math.random() < 0.3 ? -1 : 1),
     glow: rnd(0.3, 0.75), drift: pick([0, 1, 2]),
+    opScene: (() => { const c = OP_MOODS[mood].filter(v => v !== prev?.opScene); return pick(c.length ? c : OP_MOODS[mood]); })(),
+    opRGB: mood === "intense" ? rnd(0.5, 1) : mood === "groove" ? rnd(0, 0.6) : 0,
+    opTint: Math.random() < (mood === "chill" ? 0.15 : 0.3) ? rnd(0.3, 0.8) : 0,
   };
 }
-function presetName(p) { return [PIXEL_NAMES[p.pix || 0], COLOR_NAMES[p.color], SYM_NAMES[p.sym], WARP_NAMES[p.warp], WAVE_NAMES[p.waveStyle]].filter(Boolean).join(" · "); }
+const opScene = p => p.opScene ?? (p.warp % OP_NAMES.length);
+function presetName(p) {
+  if (style === "op") return ["Op Art", OP_NAMES[opScene(p)], p.opRGB > 0.3 ? "RGB" : ""].filter(Boolean).join(" · ");
+  return [PIXEL_NAMES[p.pix || 0], COLOR_NAMES[p.color], SYM_NAMES[p.sym], WARP_NAMES[p.warp], WAVE_NAMES[p.waveStyle]].filter(Boolean).join(" · ");
+}
 
 const history = [];
 let histPos = -1;
@@ -925,6 +997,9 @@ function nextPreset(now, opts) {
 function prevPreset(now) { if (histPos > 0) { histPos--; setPreset(history[histPos], now); } }
 history.push(preset); histPos = 0;
 
+// Visual style: "psy" (psychedelic feedback) or "op" (black-and-white op art).
+let style = "psy";
+try { style = localStorage.getItem("pd.style") === "op" ? "op" : "psy"; } catch (_) {}
 let auto = true;
 let calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let beatsSincePreset = 0;
@@ -1424,6 +1499,35 @@ const meterBars = document.querySelectorAll(".meter i");
 let last = performance.now();
 const ease = (a, b, k) => a + (b - a) * k;
 
+function drawOpArt(t, c, mixNow) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(opProg.p);
+  const O = opProg.u;
+  const mood01 = mood === "intense" ? 1.5 : mood === "groove" ? 1 : 0.55;
+  opTime += (1 / 60) * mood01 * (calm ? 0.4 : 1) * (0.8 + Math.max(0, bands.bassRel - 0.8) * 0.4);
+  gl.uniform2f(O.uRes, W, H);
+  gl.uniform1f(O.uTime, opTime);
+  gl.uniform1f(O.uBass, Math.max(0, bands.bassRel - 0.8) * c);
+  gl.uniform1f(O.uMid, bands.midRel * c);
+  gl.uniform1f(O.uTreb, bands.trebRel * c);
+  gl.uniform1f(O.uBeat, bands.beat * c);
+  gl.uniform1f(O.uSceneA, opScene(morph.from));
+  gl.uniform1f(O.uSceneB, opScene(morph.to));
+  gl.uniform1f(O.uMix, mixNow);
+  gl.uniform1f(O.uRGB, ease(morph.from.opRGB || 0, morph.to.opRGB || 0, mixNow) * (calm ? 0.3 : 1));
+  gl.uniform1f(O.uTint, ease(morph.from.opTint || 0, morph.to.opTint || 0, mixNow));
+  gl.uniform1f(O.uDuck, voice.amt);
+  gl.uniform1f(O.uVoiceY, 0.5);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+let opTime = 0;
+function updateMeters() {
+  meterBars[0].style.height = 2 + Math.min(24, bands.bass * 34) + "px";
+  meterBars[1].style.height = 2 + Math.min(24, bands.mid * 44) + "px";
+  meterBars[2].style.height = 2 + Math.min(24, bands.treb * 70) + "px";
+}
+
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   const t = now / 1000;
@@ -1436,6 +1540,14 @@ function frame(now) {
   for (const key of ["zoom", "rot", "warpAmt", "decay", "hue", "glow"]) live[key] = ease(live[key], preset[key], k);
   const c = calm ? 0.35 : 1;
   hueBase += (calm ? 8 : 25) * dt + bands.trebRel * 10 * dt * c;
+
+  if (style === "op") {
+    drawOpArt(t, c, mixNow);
+    drawVoice(t, dt);
+    updateMeters();
+    requestAnimationFrame(frame);
+    return;
+  }
 
   sampleWave(t, hasAudio);
   drawWaves(t, dt);
@@ -1501,10 +1613,7 @@ function frame(now) {
   cur = 1 - cur;
   drawVoice(t, dt);
 
-  meterBars[0].style.height = 2 + Math.min(24, bands.bass * 34) + "px";
-  meterBars[1].style.height = 2 + Math.min(24, bands.mid * 44) + "px";
-  meterBars[2].style.height = 2 + Math.min(24, bands.treb * 70) + "px";
-
+  updateMeters();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -1523,6 +1632,8 @@ function syncButtons() {
   if (mode !== "mic") $("devWrap").hidden = true;
   $("bAuto").setAttribute("aria-pressed", auto);
   $("bCalm").setAttribute("aria-pressed", calm);
+  $("bStyle").setAttribute("aria-pressed", style === "op");
+  $("bStyle").textContent = style === "op" ? "Style: Op Art" : "Style: Psychedelic";
 }
 
 let idleTimer = 0, uiLocked = false;
@@ -1549,6 +1660,14 @@ $("bNext").onclick = () => nextPreset(performance.now());
 $("bAuto").onclick = () => { auto = !auto; syncButtons(); toast(auto ? "Auto-cycle on" : "Auto-cycle off"); };
 $("bCalm").onclick = () => { calm = !calm; syncButtons(); toast(calm ? "Calm mode on" : "Calm mode off"); };
 $("bFull").onclick = toggleFull;
+function toggleStyle() {
+  style = style === "op" ? "psy" : "op";
+  try { localStorage.setItem("pd.style", style); } catch (_) {}
+  syncButtons();
+  nextPreset(performance.now(), { quiet: true, dur: 0.8 });
+  toast(style === "op" ? "Op Art" : "Psychedelic");
+}
+$("bStyle").onclick = toggleStyle;
 
 addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT" || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1560,6 +1679,7 @@ addEventListener("keydown", e => {
     case "a": $("bAuto").click(); break;
     case "c": $("bCalm").click(); break;
     case "f": toggleFull(); break;
+    case "o": toggleStyle(); break;
     case "h":
       uiLocked = !uiLocked;
       if (uiLocked) document.body.classList.remove("ui-on"); else poke();

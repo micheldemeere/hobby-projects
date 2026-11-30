@@ -1,6 +1,7 @@
 <?php
 // Stream 1 discover: what is popular or new on your services in the Netherlands.
 //   ?type=movie|tv  &sort=popular|new  &services=netflix,disney,...  &genre=<TMDB genre id>  &page=1..5  &kids=1
+//   &recent=1  only titles released in the last two years
 //   ?genres=movie|tv  returns the genre list instead.
 // See _tmdb.php for how the key is kept on the server and how this is secured.
 declare(strict_types=1);
@@ -21,6 +22,7 @@ $sort = ($_GET['sort'] ?? '') === 'new' ? 'new' : 'popular';
 $page = max(1, min(5, (int)($_GET['page'] ?? 1)));
 $genre = (int)($_GET['genre'] ?? 0);
 $kids = ($_GET['kids'] ?? '') === '1';
+$recent = ($_GET['recent'] ?? '') === '1';
 $services = array_values(array_intersect(explode(',', (string)($_GET['services'] ?? '')), array_keys(SERVICE_MATCH)));
 // Keep the order the page sends (your own service order): discover takes turns in that order.
 if (!$services) fail(400, 'Kies eerst je diensten.');
@@ -39,7 +41,7 @@ function provider_ids(string $type): array {
     return $ids;
 }
 
-cached("discover4|$type|$sort|$genre|$page|" . ($kids ? 'k' : '') . '|' . implode(',', $services), 3600 * 6, function () use ($type, $sort, $genre, $page, $services, $kids) {
+cached("discover5|$type|$sort|$genre|$page|" . ($kids ? 'k' : '') . ($recent ? 'r' : '') . '|' . implode(',', $services), 3600 * 6, function () use ($type, $sort, $genre, $page, $services, $kids, $recent) {
     $map = provider_ids($type);
     $missing = array_values(array_filter($services, fn($s) => empty($map[$s])));
     $found = array_values(array_diff($services, $missing));
@@ -54,6 +56,10 @@ cached("discover4|$type|$sort|$genre|$page|" . ($kids ? 'k' : '') . '|' . implod
     if ($sort === 'new') {
         $base["$dateField.lte"] = date('Y-m-d');
         $base['vote_count.gte'] = 5;   // skip empty placeholder entries
+    }
+    if ($recent) {   // popular among recent releases (used by Kids)
+        $base["$dateField.gte"] = date('Y-m-d', strtotime('-2 years'));
+        $base["$dateField.lte"] = date('Y-m-d');
     }
     if ($kids) {
         // Kids: Family (10751) for films; Kids (10762) or Family for series. Never horror, thriller, crime or war.

@@ -468,17 +468,27 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   }
   // Bottom row of a card: the first matching service, then "+N" with your other services that have it,
   // in a small popup (hover on a computer, tap on a phone). Services you don't subscribe to aren't counted.
+  // Your services TMDB doesn't know (Ontdekken reports them): Stream 1 can't tell whether a title is
+  // there, so cards and title pages offer a "Zoek ook op" link to check.
+  const tmdbUnknown = new Set();
+  const unknownServices = () => myServices().filter(s => tmdbUnknown.has(s.id));
+
   function serviceRow(r, on) {
     const first = on[0];
     const mineRest = onMine(r.stream).filter(s => s !== first);
+    const unknown = unknownServices().filter(s => !onMine(r.stream).includes(s));
     const row = el("div", { className: "on" }, [serviceChip(first, r)]);
-    const extra = mineRest.length;
+    const extra = mineRest.length + unknown.length;
     if (!extra) return row;
     const popId = `pop-${r.type}-${r.id}-${Math.random().toString(36).slice(2, 7)}`;
     const inner = el("div", { className: "pop-in" });
-    inner.append(el("span", { className: "lbl", textContent: "Ook op jouw diensten" }), ...mineRest.map(s => serviceChip(s, r)));
+    if (mineRest.length) inner.append(el("span", { className: "lbl", textContent: "Ook op jouw diensten" }), ...mineRest.map(s => serviceChip(s, r)));
+    if (unknown.length) inner.append(el("span", { className: "lbl", textContent: "Zoek ook op" }), ...unknown.map(s => serviceChip(s, r)));
     const wrap = el("div", { className: "more-svc" });
-    const btn = el("button", { type: "button", textContent: `+${extra}`, ariaLabel: `Nog ${extra} ${extra === 1 ? "dienst" : "diensten"}`,
+    // "+N" counts only services the title is really on; with none, "…" opens just the "Zoek ook op" links.
+    const label = mineRest.length ? `+${mineRest.length}` : "…";
+    const aria = mineRest.length ? `Nog ${mineRest.length} ${mineRest.length === 1 ? "dienst" : "diensten"}` : "Zoek ook op andere diensten";
+    const btn = el("button", { type: "button", textContent: label, ariaLabel: aria,
       onclick(e) {
         e.stopPropagation();
         const open = !wrap.classList.contains("is-open");
@@ -674,6 +684,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     const data = await api(`discover.php?type=${disc.type}&sort=${disc.sort}&genre=${disc.genre}&page=${disc.page}&services=${ids.join(",")}${disc.age === "kids" ? "&kids=1" : ""}${disc.age === "kids" && disc.sort === "popular" ? "&recent=1" : ""}`);
     if (seq !== disc.seq) return;
     if (data.error) { status.textContent = data.error; return; }
+    (data.missing || []).forEach(id => tmdbUnknown.add(id));
     const missing = (data.missing || []).map(id => byId[id]?.name).filter(Boolean);
     status.textContent = (grid.children.length || (data.results || []).length ? "" : "Niets gevonden met deze filters. ")
       + (missing.length ? `TMDB kent ${missing.join(" en ")} niet als dienst in Nederland, dus die ${missing.length > 1 ? "staan" : "staat"} hier niet tussen.` : "");
@@ -713,6 +724,8 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     info.append(el("h4", { textContent: "Op jouw diensten" }), mine.length
       ? el("div", { className: "on" }, mine.map(s => serviceChip(s, t)))
       : el("p", { className: "other", textContent: "Staat nu niet bij jouw diensten." }));
+    const unknown = unknownServices().filter(s => !mine.includes(s));
+    if (unknown.length) info.append(el("h4", { textContent: "Zoek ook op" }), el("div", { className: "on" }, unknown.map(s => serviceChip(s, t))));
     const elsewhere = [
       ["Abonnement", t.stream.filter(n => !isMine(n))], ["Gratis", t.free], ["Huren", t.rent], ["Kopen", t.buy],
     ].filter(([, names]) => names.length);

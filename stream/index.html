@@ -85,10 +85,10 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .hit.off { opacity: .72; }
 .hit .poster { aspect-ratio: 2 / 3; background: var(--line); display: block; width: 100%; object-fit: cover; }
 .hit .noposter { aspect-ratio: 2 / 3; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--muted); font: 20px/1.1 var(--display); background: var(--line); }
-.hit .body { display: grid; gap: 8px; align-content: start; padding: 10px 12px 12px; }
+.hit .body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 12px 12px; }
 .hit h3 { margin: 0; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
 .hit .meta { font: 12px/1 var(--mono); color: var(--muted); }
-.hit .on { display: flex; flex-wrap: wrap; gap: 6px; }
+.hit .on { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; }   /* logos line up at the bottom of every card */
 .hit .on a { display: inline-flex; align-items: center; gap: 6px; font: 600 12px/1 var(--body); text-decoration: none; border-radius: 5px;
   padding: 3px 8px 3px 3px; background: var(--bg); color: var(--fg); }
 .badge { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 5px; overflow: hidden;
@@ -626,6 +626,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   const suggCache = new Map();
   let suggTimer = 0, suggSeq = 0, suggItems = [], active = -1;
   function closeSugg() {
+    clearTimeout(suggTimer); suggSeq++;   // cancel a suggestion request still on its way
     sugg.hidden = true; qIn.setAttribute("aria-expanded", "false"); qIn.removeAttribute("aria-activedescendant"); active = -1;
   }
   function setActive(i) {

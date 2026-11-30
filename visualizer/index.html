@@ -49,6 +49,10 @@ body.ui-on .hud > * { pointer-events: auto; }
   padding: 8px 10px; border-radius: 3px; cursor: pointer; backdrop-filter: blur(6px);
 }
 .hud button:hover, .hud label.btn:hover { border-color: var(--cool); }
+.hud .home { font: 600 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink);
+  text-decoration: none; background: var(--glass); border: 1px solid var(--edge); padding: 8px 10px; border-radius: 3px; backdrop-filter: blur(6px); }
+.hud .home:hover { border-color: var(--cool); }
+.hud .home:focus-visible { outline: 2px solid var(--cool); outline-offset: 2px; }
 .hud button[aria-pressed="true"] { border-color: var(--hot); color: #fff; box-shadow: inset 0 0 0 1px var(--hot); }
 .hud button:focus-visible, .hud select:focus-visible { outline: 2px solid var(--cool); outline-offset: 2px; }
 .mood { font: 600 10px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim);
@@ -97,6 +101,7 @@ body.ui-on .keys { opacity: 1; }
 <canvas id="voiceLayer" aria-hidden="true"></canvas>
 
 <div class="hud" id="hud">
+  <a class="home" href="../" aria-label="Back to the home page">← Home</a>
   <span class="brand">mDm@ Visualizer</span>
   <label class="dev" id="devWrap" hidden title="Microphone">
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0v-4A2.5 2.5 0 0 0 8 1zM3.5 7a.75.75 0 0 1 .75.75 3.75 3.75 0 0 0 7.5 0 .75.75 0 0 1 1.5 0 5.25 5.25 0 0 1-4.5 5.2V14.5h2a.75.75 0 0 1 0 1.5h-5.5a.75.75 0 0 1 0-1.5h2v-1.55a5.25 5.25 0 0 1-4.5-5.2A.75.75 0 0 1 3.5 7z"/></svg>
@@ -235,6 +240,7 @@ uniform float uPixA, uPixB;                       // pixel effect, blended the s
 uniform vec2 uRes;                                 // screen size in pixels
 uniform float uBass;
 uniform float uDuck;                               // dims the music while someone sings
+uniform float uVoiceY;                             // height of the voice wave, 0 = bottom
 float hash(vec2 g){ return fract(sin(dot(g, vec2(12.9898, 78.233))) * 43758.5453); }
 vec3 hueShift(vec3 c, float h){
   const vec3 k = vec3(0.57735);
@@ -318,7 +324,9 @@ void main(){
   vec3 c = mix(a, b, uMix);
   c += c * c * uGlow;
   c *= 1.0 - dot(v, v) * 0.45;
-  c *= 1.0 - uDuck * 0.45;
+  // While someone sings the music steps back, most of all in a band behind the voice.
+  float band = exp(-pow((vUv.y - uVoiceY) / 0.2, 2.0));
+  c *= 1.0 - uDuck * (0.45 + 0.5 * band);
   o = vec4(c, 1.0);
 }`;
 
@@ -725,7 +733,7 @@ function drawVoice(t, dt) {
 
   // Melody line: newest point on the right, scrolling left and fading out.
   const x1 = w * 0.92, span = w * 0.84, stepX = span / MELODY_LEN;
-  for (const [width, alpha, blur, dy] of [[R / 40, 0.25, R / 25, 0], [R / 120, 1, R / 60, 0], [R / 300, 0.6, 0, -h * 0.035], [R / 300, 0.6, 0, h * 0.035]]) {
+  for (const [width, alpha, blur, dy] of [[R / 160, 0.35, R / 60, 0]]) {   // a faint trace of the melody
     vctx.shadowBlur = blur;
     for (let i = 1; i < melody.length; i++) {
       const p0 = melody[i - 1], p1 = melody[i];
@@ -746,30 +754,62 @@ function drawVoice(t, dt) {
   vctx.lineWidth = R / 300;
   vctx.beginPath(); vctx.arc(x1, head.y, R / 90 + voice.level * R / 50, 0, Math.PI * 2); vctx.stroke();
 
-  // Voice strings: thin lines across the full width that vibrate with the
-  // band-passed voice signal, fanned out around the melody's height.
+  // The voice wave: layered glowing waves across the middle, the look everyone
+  // knows as "voice". Loudness of the voice sets their height, its pitch sets
+  // how tightly they ripple and their colour, and a sharp line through the
+  // middle is the real (band-passed) voice waveform.
   if (voiceAn) {
     voiceAn.getFloatTimeDomainData(vwave);
-    const strings = 7, pts = 160, len = vwave.length;
-    for (let sIdx = 0; sIdx < strings; sIdx++) {
-      const off = (sIdx - (strings - 1) / 2) / ((strings - 1) / 2);      // -1..1
-      const baseY = head.y + off * h * 0.16;
-      const ampV = h * 0.22 * voice.amt * (1 - Math.abs(off) * 0.5);
-      const hue = (voice.hue + off * 40 + 360) % 360;
-      const a = voice.amt * (0.85 - Math.abs(off) * 0.45);
-      vctx.shadowBlur = R / 70; vctx.shadowColor = `hsla(${hue} 100% 60% / ${a})`;
-      vctx.strokeStyle = `hsla(${hue} 100% 75% / ${a})`;
-      vctx.lineWidth = R / (sIdx === (strings - 1) / 2 ? 140 : 300);
+    let rms = 0; for (let k = 0; k < vwave.length; k++) rms += vwave[k] * vwave[k];
+    rms = Math.sqrt(rms / vwave.length);
+    voice.peak = Math.max(rms, (voice.peak || 0.02) * 0.995);           // slowly falling reference
+    const loud = clamp01(rms / Math.max(0.02, voice.peak));
+    voice.loud = (voice.loud || 0) + (loud - (voice.loud || 0)) * (loud > (voice.loud || 0) ? 0.5 : 0.12);
+    const cy = h * 0.5, A = h * 0.26 * voice.amt * (0.25 + 0.75 * voice.loud);
+    const cycles = 1.5 + clamp01(Math.log2(Math.max(120, voice.hz || 200) / 120) / 3) * 2.5;
+    const atten = x => Math.pow(4 / (4 + Math.pow(x, 4)), 2);           // taper to nothing at the edges
+    const layers = [
+      { hue: voice.hue,       amp: 1.0,  speed: 1.6,  phase: 0 },
+      { hue: voice.hue + 60,  amp: 0.75, speed: -1.2, phase: 1.7 },
+      { hue: voice.hue - 60,  amp: 0.6,  speed: 2.1,  phase: 3.1 },
+      { hue: voice.hue + 150, amp: 0.45, speed: -2.6, phase: 4.4 },
+      { hue: voice.hue + 210, amp: 0.3,  speed: 3.0,  phase: 5.6 },
+    ];
+    const N = 180;
+    for (const L of layers) {
+      const yAt = u => {
+        const x = u * 4 - 2;
+        return A * L.amp * atten(x) * Math.sin(x * cycles * Math.PI * 0.5 + t * L.speed + L.phase);
+      };
+      // filled lens between the wave and its mirror image
+      vctx.shadowBlur = 0;
+      vctx.fillStyle = `hsla(${(L.hue + 360) % 360} 100% 55% / ${0.34 * voice.amt})`;
       vctx.beginPath();
-      for (let k = 0; k <= pts; k++) {
-        const u = k / pts;
-        const sample = vwave[(Math.floor(u * (len - 1)) + sIdx * 23) % len];
-        const taper = Math.sin(u * Math.PI);                              // pinned at both ends, like a string
-        const x = u * w, y = baseY + sample * ampV * 4 * taper + Math.sin(u * 9 + t * 2 + sIdx) * ampV * 0.05;
-        k ? vctx.lineTo(x, y) : vctx.moveTo(x, y);
-      }
+      for (let k = 0; k <= N; k++) { const u = k / N; const x = u * w; const y = cy - yAt(u); k ? vctx.lineTo(x, y) : vctx.moveTo(x, y); }
+      for (let k = N; k >= 0; k--) { const u = k / N; vctx.lineTo(u * w, cy + yAt(u)); }
+      vctx.closePath(); vctx.fill();
+      // bright outline
+      vctx.shadowBlur = R / 35; vctx.shadowColor = `hsla(${(L.hue + 360) % 360} 100% 60% / ${voice.amt})`;
+      vctx.strokeStyle = `hsla(${(L.hue + 360) % 360} 100% 72% / ${0.95 * voice.amt})`;
+      vctx.lineWidth = R / 170;
+      vctx.beginPath();
+      for (let k = 0; k <= N; k++) { const u = k / N; const x = u * w; const y = cy - yAt(u); k ? vctx.lineTo(x, y) : vctx.moveTo(x, y); }
       vctx.stroke();
     }
+    // the real voice waveform as a sharp white line through the middle
+    vctx.shadowBlur = R / 50; vctx.shadowColor = `hsla(${voice.hue} 100% 70% / ${voice.amt})`;
+    vctx.strokeStyle = `hsla(0 0% 100% / ${0.9 * voice.amt})`;
+    vctx.lineWidth = R / 400;
+    vctx.beginPath();
+    const len = vwave.length, gain = h * 0.5 / Math.max(0.05, voice.peak * 3);
+    let sm = 0;
+    for (let k = 0; k <= 240; k++) {
+      const u = k / 240, x = u * w;
+      sm += (vwave[Math.floor(u * (len - 1))] - sm) * 0.5;             // light smoothing
+      const y = cy + sm * gain * voice.amt * atten(u * 4 - 2);
+      k ? vctx.lineTo(x, y) : vctx.moveTo(x, y);
+    }
+    vctx.stroke();
   }
   vctx.restore();
 }
@@ -1450,6 +1490,7 @@ function frame(now) {
   gl.uniform2f(S.uRes, W, H);
   gl.uniform1f(S.uBass, Math.max(0, bands.bassRel - 1) * c);
   gl.uniform1f(S.uDuck, voice.amt);
+  gl.uniform1f(S.uVoiceY, 0.5);
   gl.uniform1f(S.uBeat, bands.beat * c);
   gl.uniform1f(S.uAspect, aspect);
   gl.uniform1f(S.uTime, t);

@@ -865,7 +865,7 @@ function toggleMic() { mode === "mic" ? stopAll() : startMic(); }
  *  directly, so "Visualize" captures this tab's own sound.
  * ------------------------------------------------------------------ */
 // Client ID of the app at developer.spotify.com/dashboard. It is public, not a secret.
-const SPOTIFY_CLIENT_ID = "";
+const SPOTIFY_CLIENT_ID = "cdaecdb127c74f37baf940692829665f";
 const SP_SCOPES = "streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state";
 const SP_REDIRECT = location.origin + location.pathname.replace(/index\.html$/, "");
 const sp = { token: null, refresh: null, expires: 0, player: null, deviceId: null, state: null, stateAt: 0, sdkLoading: false };

@@ -56,6 +56,9 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .svc-filter .lbl { font: 500 12px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
 .svc-filter button { display: inline-flex; align-items: center; gap: 7px; font: 600 13px/1 var(--body); border-radius: 999px; padding: 9px 14px; cursor: pointer;
   border: 1px solid var(--line); background: var(--surface); color: var(--muted); }
+.svc-filter button.kids::before { content: "★"; color: #ffb703; }
+.svc-filter button.kids[aria-pressed="true"] { background: #ffb703; color: #1b1300; }
+.svc-filter button.kids[aria-pressed="true"]::before { color: #1b1300; }
 .svc-filter button .badge { width: 20px; height: 20px; margin: -4px 0 -4px -8px; border-radius: 50%; }
 .svc-filter button:hover { border-color: var(--accent); color: var(--ink); }
 .svc-filter button[aria-pressed="true"] { background: var(--bg-on, var(--accent)); color: var(--fg-on, var(--accent-ink)); border-color: transparent; }
@@ -318,7 +321,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   const SERVICES = [
     // `login` is the service's own sign-in page where known; otherwise its home page, which has a sign-in button.
     { id: "netflix",  name: "Netflix",       c: "#b20710", home: "https://www.netflix.com/browse", login: "https://www.netflix.com/login",    search: q => `https://www.netflix.com/search?q=${q}` },
-    { id: "disney",   name: "Disney+",       c: "#0e3a8a", home: "https://www.disneyplus.com/",    login: "https://www.disneyplus.com/login", search: q => `https://www.disneyplus.com/search?q=${q}` },
+    { id: "disney",   name: "Disney+",       c: "#0e3a8a", home: "https://www.disneyplus.com/",    login: "https://www.disneyplus.com/login" },
     { id: "prime",    name: "Prime Video",   c: "#0f79af", home: "https://www.primevideo.com/",    search: q => `https://www.primevideo.com/search?phrase=${q}` },
     { id: "videoland",name: "Videoland",     c: "#c4122f", home: "https://v2.videoland.com/",         search: q => `https://v2.videoland.com/zoeken?query=${q}` },
     { id: "hbo",      name: "HBO Max",       c: "#3b1a8f", home: "https://www.hbomax.com/",          search: q => `https://www.hbomax.com/search/result?q=${q}` },
@@ -392,8 +395,18 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
         const next = allOn ? [x.id] : filter.includes(x.id) ? filter.filter(i => i !== x.id) : [...filter, x.id];
         setFilter(next.length === s.length ? [] : next);
       }, { bg: (LOOKS[x.id] || {}).bg || x.c, fg: (LOOKS[x.id] || {}).fg || "#fff" }, x)),
+      Object.assign(chip("Voor kinderen", kids, () => setKids(!kids)), { className: "kids" }),
     );
   }
+  // Kids filter: only family/kids titles (TMDB genres), and never horror, thriller, crime or war.
+  let kids = load("stream-kids", false) === true;
+  const KIDS_GENRES = [10751, 10762], NOT_FOR_KIDS = [27, 53, 80, 10752, 10768];
+  const kidsOk = r => !kids || ((r.gids || []).some(g => KIDS_GENRES.includes(g)) && !(r.gids || []).some(g => NOT_FOR_KIDS.includes(g)));
+  function setKids(on) {
+    kids = on; store("stream-kids", kids);
+    setFilter(filter);
+  }
+
   function setFilter(next) {
     filter = next; store("stream-filter", filter);
     renderFilter();
@@ -565,10 +578,12 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     return b;
   }
 
-  function serviceChip(s, title) {
+  // Goes through api/go.php, which opens the film itself on the service when it knows the service's
+  // title id, and otherwise that service's search.
+  function serviceChip(s, r) {
     const look = LOOKS[s.id] || {};
-    const q = encodeURIComponent(title);
-    const a = el("a", { href: s.search ? s.search(q) : (s.searchPage || s.home), ...ext, ariaLabel: `Kijk ${title} op ${s.name}` }, [badge(s), s.name]);
+    const href = `api/go.php?svc=${s.id}&type=${r.type}&id=${r.id}&q=${encodeURIComponent(r.title)}`;
+    const a = el("a", { href, ...ext, ariaLabel: `Kijk ${r.title} op ${s.name}` }, [badge(s), s.name]);
     a.style.setProperty("--bg", look.bg || s.c); a.style.setProperty("--fg", look.fg || "#fff");
     return a;
   }
@@ -587,7 +602,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       el("button", { type: "button", className: "open", onclick() { openTitle(r); } }, [el("h3", { textContent: r.title })]),
       el("span", { className: "meta", textContent: [r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ") }),
     ]);
-    if (on && on.length) body.append(el("div", { className: "on" }, on.map(s => serviceChip(s, r.title))));
+    if (on && on.length) body.append(el("div", { className: "on" }, on.map(s => serviceChip(s, r))));
     else if (on) {
       const other = (r.stream || []).slice(0, 3).join(", ");
       body.append(el("p", { className: "elsewhere", textContent: other ? `Niet bij jouw diensten. Wel op: ${other}` : "Nu op geen enkele abonnementsdienst in Nederland." }));
@@ -607,12 +622,12 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     if (seq !== searchSeq) return;   // a newer search started meanwhile
     if (data.error) { status.textContent = `${data.error} Gebruik de knoppen hieronder.`; return; }
     const all = data.results || [];
-    const cards = all.map(r => ({ r, on: onActive(r.stream) })).filter(c => c.on.length);
+    const cards = all.map(r => ({ r, on: onActive(r.stream) })).filter(c => c.on.length && kidsOk(c.r));
     const where = filterLabel();
     const hidden = all.length - cards.length;
     status.textContent = cards.length
-      ? `${cards.length} ${cards.length === 1 ? "titel" : "titels"} op ${where}.` + (hidden ? ` ${hidden} andere ${hidden === 1 ? "staat" : "staan"} niet op ${where}.` : "")
-      : `Niets gevonden op ${where} voor “${raw}”.` + (hidden ? ` (${hidden} ${hidden === 1 ? "titel staat" : "titels staan"} wel op andere diensten.)` : "");
+      ? `${cards.length} ${kids ? "kinder" : ""}${cards.length === 1 ? "titel" : "titels"} op ${where}.` + (hidden ? ` ${hidden} andere ${hidden === 1 ? "valt" : "vallen"} buiten je filter.` : "")
+      : `Geen ${kids ? "kindertitels" : "titels"} op ${where} voor “${raw}”.` + (hidden ? ` (${hidden} ${hidden === 1 ? "titel valt" : "titels vallen"} buiten je filter.)` : "");
     hits.replaceChildren(...cards.map(({ r, on }) => makeCard(r, on)));
   }
   document.getElementById("search").addEventListener("submit", e => {
@@ -643,7 +658,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     else { renderResults(raw); searchTitles(raw); }
   }
   function showSugg(allItems, raw) {
-    const items = allItems.filter(r => onActive(r.stream).length).slice(0, 6);
+    const items = allItems.filter(r => onActive(r.stream).length && kidsOk(r)).slice(0, 6);
     suggItems = items;
     const opts = items.map((r, i) => el("li", { id: `sugg-${i}`, role: "option", ariaSelected: "false",
       onmousedown(e) { e.preventDefault(); }, onclick() { pick(i); } }, [
@@ -652,7 +667,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
         el("span", { className: "m", textContent: [r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ") })]),
       el("span", { className: "badges", ariaLabel: `Op ${onActive(r.stream).map(x => x.name).join(", ")}` }, onActive(r.stream).slice(0, 3).map(badge)),
     ]));
-    if (!items.length) opts.push(el("li", { className: "none", role: "presentation", textContent: `Geen suggesties op ${filterLabel()}.` }));
+    if (!items.length) opts.push(el("li", { className: "none", role: "presentation", textContent: `Geen ${kids ? "kindertitels" : "suggesties"} op ${filterLabel()}.` }));
     opts.push(el("li", { id: `sugg-${items.length}`, role: "option", ariaSelected: "false", className: "all",
       textContent: `Alle resultaten voor “${raw}” →`, onmousedown(e) { e.preventDefault(); }, onclick() { pick(items.length); } }));
     sugg.replaceChildren(...opts);
@@ -701,11 +716,13 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     if (!ids.length) { status.textContent = "Kies eerst je diensten via Mijn diensten."; return; }
     const seq = ++disc.seq;
     status.textContent = "Laden…";
-    const data = await api(`discover.php?type=${disc.type}&sort=${disc.sort}&genre=${disc.genre}&page=${disc.page}&services=${ids.join(",")}`);
+    const data = await api(`discover.php?type=${disc.type}&sort=${disc.sort}&genre=${disc.genre}&page=${disc.page}&services=${ids.join(",")}${kids ? "&kids=1" : ""}`);
     if (seq !== disc.seq) return;
     if (data.error) { status.textContent = data.error; return; }
-    status.textContent = grid.children.length || (data.results || []).length ? "" : "Niets gevonden met deze filters.";
-    grid.append(...(data.results || []).map(r => ({ r, on: onActive(r.stream) })).filter(c => c.on.length).map(c => makeCard(c.r, c.on)));
+    const missing = (data.missing || []).map(id => byId[id]?.name).filter(Boolean);
+    status.textContent = (grid.children.length || (data.results || []).length ? "" : "Niets gevonden met deze filters. ")
+      + (missing.length ? `TMDB kent ${missing.join(" en ")} niet als dienst in Nederland, dus die ${missing.length > 1 ? "staan" : "staat"} hier niet tussen.` : "");
+    grid.append(...(data.results || []).map(r => ({ r, on: onActive(r.stream) })).filter(c => c.on.length && kidsOk(c.r)).map(c => makeCard(c.r, c.on)));
     disc.pages = data.pages || 1;
     btn.hidden = disc.page >= disc.pages;
   }
@@ -739,7 +756,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     const mine = onMine(t.stream);
     const info = el("div", { className: "info" }, [el("h3", { textContent: t.title }), el("span", { className: "meta", textContent: meta })]);
     info.append(el("h4", { textContent: "Op jouw diensten" }), mine.length
-      ? el("div", { className: "on" }, mine.map(s => serviceChip(s, t.title)))
+      ? el("div", { className: "on" }, mine.map(s => serviceChip(s, t)))
       : el("p", { className: "other", textContent: "Staat nu niet bij jouw diensten." }));
     const elsewhere = [
       ["Abonnement", t.stream.filter(n => !isMine(n))], ["Gratis", t.free], ["Huren", t.rent], ["Kopen", t.buy],

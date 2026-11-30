@@ -1,6 +1,6 @@
 {
-  "name": "Mijn Streaming",
-  "short_name": "Streaming",
+  "name": "Stream 1",
+  "short_name": "Stream 1",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

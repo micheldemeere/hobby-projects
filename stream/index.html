@@ -91,9 +91,23 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .hit .body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 12px 12px; }
 .hit h3 { margin: 0; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
 .hit .meta { font: 12px/1 var(--mono); color: var(--muted); }
-.hit .on { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; }   /* logos line up at the bottom of every card */
-.hit .on a { display: inline-flex; align-items: center; gap: 6px; font: 600 12px/1 var(--body); text-decoration: none; border-radius: 5px;
-  padding: 3px 8px 3px 3px; background: var(--bg); color: var(--fg); }
+/* One row at the bottom of every card: the first service, then "+N" for the others (hover or tap shows them). */
+.hit .on { position: relative; align-self: stretch; display: flex; flex-wrap: nowrap; gap: 6px; margin-top: auto; padding-top: 4px; }
+.on a { display: inline-flex; align-items: center; gap: 6px; font: 600 12px/1 var(--body); text-decoration: none; border-radius: 5px;
+  padding: 3px 8px 3px 3px; background: var(--bg); color: var(--fg); min-width: 0; }
+.on a .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more-svc { position: static; flex: none; }
+.more-svc > button { height: 28px; min-width: 34px; padding: 0 8px; border-radius: 5px; cursor: pointer; font: 700 12px/1 var(--mono);
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.more-svc > button:hover, .more-svc.is-open > button { border-color: var(--accent); color: var(--accent); }
+.more-svc .pop { display: none; position: absolute; left: 0; right: 0; bottom: 100%; z-index: 5; padding-bottom: 6px; }   /* padding bridges the hover gap */
+.more-svc .pop-in { display: grid; gap: 6px; padding: 10px; border-radius: 8px; background: var(--surface);
+  border: 1px solid var(--line); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
+.more-svc .pop-in .lbl { font: 500 11px/1.2 var(--mono); color: var(--muted); }
+.more-svc .pop-in a { justify-self: start; max-width: 100%; }
+.more-svc .pop-in .other { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.more-svc.is-open .pop { display: block; }
+@media (hover: hover) { .more-svc:hover .pop, .more-svc:focus-within .pop { display: block; } }
 .badge { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 5px; overflow: hidden;
   background: var(--bg); color: var(--fg); font: 800 9px/1 Montserrat, var(--body); letter-spacing: -.02em;
   box-shadow: 0 0 0 1px rgba(255,255,255,.14) inset; }
@@ -583,10 +597,41 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   function serviceChip(s, r) {
     const look = LOOKS[s.id] || {};
     const href = `api/go.php?svc=${s.id}&type=${r.type}&id=${r.id}&q=${encodeURIComponent(r.title)}`;
-    const a = el("a", { href, ...ext, ariaLabel: `Kijk ${r.title} op ${s.name}` }, [badge(s), s.name]);
+    const a = el("a", { href, ...ext, ariaLabel: `Kijk ${r.title} op ${s.name}` }, [badge(s), el("span", { className: "nm", textContent: s.name })]);
     a.style.setProperty("--bg", look.bg || s.c); a.style.setProperty("--fg", look.fg || "#fff");
     return a;
   }
+  // Bottom row of a card: the first matching service, then "+N" with the others in a small popup
+  // (hover on a computer, tap on a phone). Your own services there open the film; others are listed greyed out.
+  function serviceRow(r, on) {
+    const first = on[0];
+    const mineRest = onMine(r.stream).filter(s => s !== first);
+    const others = (r.stream || []).filter(n => !isMine(n));
+    const row = el("div", { className: "on" }, [serviceChip(first, r)]);
+    const extra = mineRest.length + others.length;
+    if (!extra) return row;
+    const popId = `pop-${r.type}-${r.id}-${Math.random().toString(36).slice(2, 7)}`;
+    const inner = el("div", { className: "pop-in" });
+    if (mineRest.length) inner.append(el("span", { className: "lbl", textContent: "Ook op jouw diensten" }), ...mineRest.map(s => serviceChip(s, r)));
+    if (others.length) inner.append(el("span", { className: "lbl", textContent: "Ook op (geen abonnement)" }),
+      el("span", { className: "other", textContent: others.slice(0, 6).join(", ") + (others.length > 6 ? ` en ${others.length - 6} meer` : "") }));
+    const wrap = el("div", { className: "more-svc" });
+    const btn = el("button", { type: "button", textContent: `+${extra}`, ariaLabel: `Nog ${extra} ${extra === 1 ? "dienst" : "diensten"}`,
+      onclick(e) {
+        e.stopPropagation();
+        const open = !wrap.classList.contains("is-open");
+        document.querySelectorAll(".more-svc.is-open").forEach(w => { w.classList.remove("is-open"); w.querySelector("button").setAttribute("aria-expanded", "false"); });
+        wrap.classList.toggle("is-open", open); btn.setAttribute("aria-expanded", String(open));
+      } });
+    btn.setAttribute("aria-expanded", "false"); btn.setAttribute("aria-controls", popId);
+    wrap.append(btn, el("div", { className: "pop", id: popId }, [inner]));
+    row.append(wrap);
+    return row;
+  }
+  // Tapping elsewhere or pressing Escape closes an open "+N" popup.
+  document.addEventListener("click", e => { if (!e.target.closest(".more-svc")) document.querySelectorAll(".more-svc.is-open").forEach(w => { w.classList.remove("is-open"); w.querySelector("button").setAttribute("aria-expanded", "false"); }); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".more-svc.is-open").forEach(w => { w.classList.remove("is-open"); w.querySelector("button").setAttribute("aria-expanded", "false"); w.querySelector("button").focus(); }); });
+
   function addToList(title, svc, btn) {
     list.unshift({ title, svc: svc || "" }); store("stream-list", list); renderList();
     if (btn) { btn.textContent = "✓ Op je lijst"; btn.disabled = true; }
@@ -602,7 +647,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       el("button", { type: "button", className: "open", onclick() { openTitle(r); } }, [el("h3", { textContent: r.title })]),
       el("span", { className: "meta", textContent: [r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ") }),
     ]);
-    if (on && on.length) body.append(el("div", { className: "on" }, on.map(s => serviceChip(s, r))));
+    if (on && on.length) body.append(serviceRow(r, on));
     else if (on) {
       const other = (r.stream || []).slice(0, 3).join(", ");
       body.append(el("p", { className: "elsewhere", textContent: other ? `Niet bij jouw diensten. Wel op: ${other}` : "Nu op geen enkele abonnementsdienst in Nederland." }));

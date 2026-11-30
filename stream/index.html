@@ -381,6 +381,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   }
   dlg.addEventListener("close", () => {
     mine = [...dlg.querySelectorAll("input:checked")].map(i => i.value);
+    if (typeof suggCache !== "undefined") suggCache.clear();   // suggestions depend on which services you have
     store("stream-mine", mine);
     renderFilter(); renderResults(document.getElementById("q").value.trim());
     if (typeof loadDiscover === "function") loadDiscover();
@@ -525,7 +526,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     else { renderResults(raw); searchTitles(raw); }
   }
   function showSugg(allItems, raw) {
-    const items = allItems.filter(r => onActive(r.stream).length && kidsOk(r)).slice(0, raw.length <= 2 ? 10 : 6);
+    const items = allItems.filter(r => onActive(r.stream).length && kidsOk(r)).slice(0, raw.length <= 2 ? 20 : 6);
     suggItems = items;
     const opts = items.map((r, i) => el("li", { id: `sugg-${i}`, role: "option", ariaSelected: "false",
       onmousedown(e) { e.preventDefault(); }, onclick() { pick(i); } }, [
@@ -551,7 +552,8 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     if (allRow) allRow.textContent = `Alle resultaten voor “${raw}” →`;
     suggTimer = setTimeout(async () => {
       const seq = ++suggSeq;
-      const data = await api(`suggest.php?q=${encodeURIComponent(raw)}`);
+      // All your services are sent (not just the filtered ones), so a filter change can reuse this answer.
+      const data = await api(`suggest.php?q=${encodeURIComponent(raw)}&services=${myServices().map(s => s.id).join(",")}`);
       if (seq !== suggSeq || qIn.value.trim() !== raw) return;   // typing moved on
       if (data.error) { closeSugg(); return; }
       suggCache.set(key, data.results || []);

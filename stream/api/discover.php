@@ -1,6 +1,6 @@
 <?php
 // Stream 1 discover: what is popular or new on your services in the Netherlands.
-//   ?type=movie|tv  &sort=popular|new  &services=netflix,disney,...  &genre=<TMDB genre id>  &page=1..5
+//   ?type=movie|tv  &sort=popular|new  &services=netflix,disney,...  &genre=<TMDB genre id>  &page=1..5  &kids=1
 //   ?genres=movie|tv  returns the genre list instead.
 // See _tmdb.php for how the key is kept on the server and how this is secured.
 declare(strict_types=1);
@@ -20,6 +20,7 @@ $type = ($_GET['type'] ?? '') === 'tv' ? 'tv' : 'movie';
 $sort = ($_GET['sort'] ?? '') === 'new' ? 'new' : 'popular';
 $page = max(1, min(5, (int)($_GET['page'] ?? 1)));
 $genre = (int)($_GET['genre'] ?? 0);
+$kids = ($_GET['kids'] ?? '') === '1';
 $services = array_values(array_intersect(explode(',', (string)($_GET['services'] ?? '')), array_keys(SERVICE_MATCH)));
 sort($services);
 if (!$services) fail(400, 'Kies eerst je diensten.');
@@ -38,7 +39,7 @@ function provider_ids(string $type): array {
     return $ids;
 }
 
-cached("discover2|$type|$sort|$genre|$page|" . implode(',', $services), 3600 * 6, function () use ($type, $sort, $genre, $page, $services) {
+cached("discover3|$type|$sort|$genre|$page|" . ($kids ? 'k' : '') . '|' . implode(',', $services), 3600 * 6, function () use ($type, $sort, $genre, $page, $services, $kids) {
     $map = provider_ids($type);
     $ids = [];
     foreach ($services as $s) $ids = array_merge($ids, $map[$s] ?? []);
@@ -54,7 +55,14 @@ cached("discover2|$type|$sort|$genre|$page|" . implode(',', $services), 3600 * 6
         $params["$dateField.lte"] = date('Y-m-d');
         $params['vote_count.gte'] = 5;   // skip empty placeholder entries
     }
-    if ($genre > 0) $params['with_genres'] = $genre;
+    if ($kids) {
+        // Kids: Family (10751) for films; Kids (10762) or Family for series. Never horror, thriller, crime or war.
+        $family = $type === 'tv' ? '10762|10751' : '10751';
+        $params['with_genres'] = $genre > 0 ? ($type === 'tv' ? "10762,$genre" : "10751,$genre") : $family;
+        $params['without_genres'] = $type === 'tv' ? '80|10768|9648' : '27|53|80|10752';
+    } elseif ($genre > 0) {
+        $params['with_genres'] = $genre;
+    }
     $d = tmdb_get("/discover/$type", $params);
     if ($d === null) fail(502, 'TMDB gaf geen antwoord.');
     // Which services each result is on, so the page can show their logos (fetched in parallel).

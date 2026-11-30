@@ -147,5 +147,6 @@ function card(array $r, string $type): array {
         'title'  => (string)($r['title'] ?? $r['name'] ?? ''),
         'year'   => $date !== '' ? substr($date, 0, 4) : '',
         'poster' => !empty($r['poster_path']) ? (getenv('TMDB_IMG') ?: 'https://image.tmdb.org/t/p/w342') . $r['poster_path'] : '',
+        'gids'   => array_map('intval', $r['genre_ids'] ?? array_column($r['genres'] ?? [], 'id')),   // genre ids, used for the kids filter
     ];
 }

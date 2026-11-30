@@ -10,7 +10,7 @@ $type = ($_GET['type'] ?? '') === 'tv' ? 'tv' : 'movie';
 $id = (int)($_GET['id'] ?? 0);
 if ($id <= 0) fail(400, 'Onbekende titel.');
 
-cached("title|$type|$id", 3600 * 6, function () use ($type, $id) {
+cached("title2|$type|$id", 3600 * 6, function () use ($type, $id) {
     $r = tmdb_get("/$type/$id", ['language' => LANG, 'append_to_response' => 'watch/providers,videos', 'include_video_language' => 'nl,en']);
     if ($r === null) fail(404, 'Titel niet gevonden.');
     $prov = $r['watch/providers']['results'][COUNTRY] ?? [];
@@ -29,7 +29,7 @@ cached("title|$type|$id", 3600 * 6, function () use ($type, $id) {
         'rating'   => round((float)($r['vote_average'] ?? 0), 1),
         'backdrop' => !empty($r['backdrop_path']) ? (getenv('TMDB_IMG') ?: 'https://image.tmdb.org/t/p/w780') . $r['backdrop_path'] : '',
         'trailer'  => preg_match('/^[\w-]{6,20}$/', $trailer) ? $trailer : '',
-        'stream'   => provider_names($prov, 'flatrate'),
+        'stream'   => watch_names($prov),
         'free'     => array_values(array_unique(array_merge(provider_names($prov, 'free'), provider_names($prov, 'ads')))),
         'rent'     => provider_names($prov, 'rent'),
         'buy'      => provider_names($prov, 'buy'),

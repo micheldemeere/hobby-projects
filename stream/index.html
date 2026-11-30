@@ -52,10 +52,19 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
 .search { display: flex; gap: 8px; }
+.svc-filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: -16px; }
+.svc-filter .lbl { font: 500 12px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+.svc-filter button { display: inline-flex; align-items: center; gap: 7px; font: 600 13px/1 var(--body); border-radius: 999px; padding: 9px 14px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--surface); color: var(--muted); }
+.svc-filter button .badge { width: 20px; height: 20px; margin: -4px 0 -4px -8px; border-radius: 50%; }
+.svc-filter button:hover { border-color: var(--accent); color: var(--ink); }
+.svc-filter button[aria-pressed="true"] { background: var(--bg-on, var(--accent)); color: var(--fg-on, var(--accent-ink)); border-color: transparent; }
+.sugg .none { grid-template-columns: 1fr; color: var(--muted); font-size: 14px; cursor: default; }
+.sugg .none:hover { background: none; }
 .combo { position: relative; flex: 1; min-width: 0; display: flex; }
 .sugg { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 20; list-style: none; margin: 0; padding: 6px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.25); }
-.sugg li { display: grid; grid-template-columns: 36px 1fr; gap: 12px; align-items: center; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.sugg li { display: grid; grid-template-columns: 36px 1fr auto; gap: 12px; align-items: center; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
 .sugg li[aria-selected="true"], .sugg li:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .sugg img, .sugg .nothumb { width: 36px; aspect-ratio: 2 / 3; border-radius: 3px; object-fit: cover; background: var(--line); }
 .sugg .t { font-weight: 500; overflow-wrap: anywhere; }
@@ -80,7 +89,14 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .hit h3 { margin: 0; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
 .hit .meta { font: 12px/1 var(--mono); color: var(--muted); }
 .hit .on { display: flex; flex-wrap: wrap; gap: 6px; }
-.hit .on a { font: 600 12px/1 var(--body); text-decoration: none; border-radius: 4px; padding: 7px 8px; background: var(--bg); color: var(--fg); }
+.hit .on a { display: inline-flex; align-items: center; gap: 6px; font: 600 12px/1 var(--body); text-decoration: none; border-radius: 5px;
+  padding: 3px 8px 3px 3px; background: var(--bg); color: var(--fg); }
+.badge { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 5px; overflow: hidden;
+  background: var(--bg); color: var(--fg); font: 800 9px/1 Montserrat, var(--body); letter-spacing: -.02em;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.14) inset; }
+.badge svg { width: 68%; height: 68%; }
+.badge.small { font-size: 7px; letter-spacing: 0; }
+.sugg .badges { display: flex; gap: 4px; }
 .hit .on a:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
 .hit .elsewhere { font-size: 12px; color: var(--muted); margin: 0; }
 .hit .acts { display: flex; justify-content: space-between; gap: 8px; font: 500 12px/1 var(--mono); }
@@ -211,6 +227,8 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   <header>
     <h1>Stream 1</h1>
   </header>
+
+  <div class="svc-filter" id="svc-filter" role="group" aria-label="Toon alleen titels van"></div>
 
   <section aria-labelledby="search-title">
     <h2 id="search-title">Zoeken</h2>
@@ -345,6 +363,46 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   const ext = { target: "_blank", rel: "noopener" };
   const myServices = () => SERVICES.filter(s => (mine || []).includes(s.id));
 
+  // Service filter: an empty choice (or one that no longer matches your services) means all your services.
+  let filter = load("stream-filter", []);
+  const activeServices = () => {
+    const pick = myServices().filter(s => filter.includes(s.id));
+    return pick.length ? pick : myServices();
+  };
+  const filterLabel = () => {
+    const a = activeServices();
+    return a.length === myServices().length ? "jouw diensten" : a.map(s => s.name).join(" of ");
+  };
+  function renderFilter() {
+    const box = document.getElementById("svc-filter");
+    const s = myServices();
+    box.hidden = s.length < 2;
+    const allOn = activeServices().length === s.length;
+    const chip = (label, on, onclick, look, svc) => {
+      const b = el("button", { type: "button", onclick }, svc ? [badge(svc), label] : [label]);
+      b.setAttribute("aria-pressed", String(on));
+      if (look) { b.style.setProperty("--bg-on", look.bg); b.style.setProperty("--fg-on", look.fg); }
+      return b;
+    };
+    box.replaceChildren(
+      el("span", { className: "lbl", textContent: "Toon" }),
+      chip("Alle mijn diensten", allOn, () => setFilter([])),
+      ...s.map(x => chip(x.name, !allOn && filter.includes(x.id), () => {
+        // From "all", a tap shows only that service; after that, taps add or remove services.
+        const next = allOn ? [x.id] : filter.includes(x.id) ? filter.filter(i => i !== x.id) : [...filter, x.id];
+        setFilter(next.length === s.length ? [] : next);
+      }, { bg: (LOOKS[x.id] || {}).bg || x.c, fg: (LOOKS[x.id] || {}).fg || "#fff" }, x)),
+    );
+  }
+  function setFilter(next) {
+    filter = next; store("stream-filter", filter);
+    renderFilter();
+    const raw = document.getElementById("q").value.trim();
+    renderResults(document.getElementById("hits-status").textContent ? raw : "");
+    if (raw && document.getElementById("hits-status").textContent) searchTitles(raw);
+    loadDiscover();
+  }
+
   function renderTiles() {
     const s = myServices();
     document.getElementById("tiles").replaceChildren(...s.map(x => {
@@ -430,7 +488,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     document.getElementById("results-label").hidden = !raw;
     if (!raw) { box.replaceChildren(); return; }
     const q = encodeURIComponent(raw);
-    const links = myServices().map(s => {
+    const links = activeServices().map(s => {
       const a = el("a", { href: s.search ? s.search(q) : (s.searchPage || s.home), ...ext },
         [el("span", { className: "dot" }), s.search ? s.name : s.searchPage ? `${s.name} (zoekpagina)` : `${s.name} (open)`]);
       a.firstChild.style.background = s.c;
@@ -468,7 +526,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   dlg.addEventListener("close", () => {
     mine = [...dlg.querySelectorAll("input:checked")].map(i => i.value);
     store("stream-mine", mine);
-    renderTiles(); renderResults(document.getElementById("q").value.trim()); renderList();
+    renderTiles(); renderFilter(); renderResults(document.getElementById("q").value.trim()); renderList();
     if (typeof loadDiscover === "function") loadDiscover();
   });
   document.getElementById("edit").addEventListener("click", openPicker);
@@ -481,6 +539,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     goanime: /goanime/i, pathe: /path[eé]/i, youtube: /youtube premium/i,
   };
   const onMine = names => myServices().filter(s => (names || []).some(n => PROVIDER_MATCH[s.id]?.test(n)));
+  const onActive = names => activeServices().filter(s => (names || []).some(n => PROVIDER_MATCH[s.id]?.test(n)));
   const isMine = name => myServices().some(s => PROVIDER_MATCH[s.id]?.test(name));
 
   async function api(path) {
@@ -492,10 +551,24 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     } catch { return { error: "De server is niet bereikbaar." }; }
   }
 
+  // Small square service mark: the real logo where we have one, otherwise a short brand-coloured label.
+  // Wordmark-only logos (Prime Video) are unreadable this small, so those use text too.
+  const BADGE_TEXT = { disney: "D+", prime: "prime", videoland: "v", hbo: "HBO", sky: "S", npo: "NPO", goanime: "GA", pathe: "P" };
+  function badge(s) {
+    const look = LOOKS[s.id] || {};
+    const b = el("span", { className: "badge", title: s.name, ariaHidden: "true" });   // the name is always given next to it or in a label
+    b.style.setProperty("--bg", look.bg || s.c);
+    b.style.setProperty("--fg", look.mark || look.fg || "#fff");
+    const svg = !look.wide && (window.STREAM_LOGOS || {})[s.id];
+    if (svg) b.innerHTML = svg;   // vendored logos.js, not user input
+    else { b.textContent = BADGE_TEXT[s.id] || s.name[0]; if (b.textContent.length > 3) b.classList.add("small"); }
+    return b;
+  }
+
   function serviceChip(s, title) {
     const look = LOOKS[s.id] || {};
     const q = encodeURIComponent(title);
-    const a = el("a", { href: s.search ? s.search(q) : (s.searchPage || s.home), ...ext, textContent: s.name, ariaLabel: `Kijk ${title} op ${s.name}` });
+    const a = el("a", { href: s.search ? s.search(q) : (s.searchPage || s.home), ...ext, ariaLabel: `Kijk ${title} op ${s.name}` }, [badge(s), s.name]);
     a.style.setProperty("--bg", look.bg || s.c); a.style.setProperty("--fg", look.fg || "#fff");
     return a;
   }
@@ -533,9 +606,13 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     const data = await api(`search.php?q=${encodeURIComponent(raw)}`);
     if (seq !== searchSeq) return;   // a newer search started meanwhile
     if (data.error) { status.textContent = `${data.error} Gebruik de knoppen hieronder.`; return; }
-    const cards = (data.results || []).map(r => ({ r, on: onMine(r.stream) })).sort((a, b) => (b.on.length > 0) - (a.on.length > 0));
-    const count = cards.filter(c => c.on.length).length;
-    status.textContent = cards.length ? `${cards.length} titels gevonden, ${count} op jouw diensten.` : `Niets gevonden voor “${raw}”.`;
+    const all = data.results || [];
+    const cards = all.map(r => ({ r, on: onActive(r.stream) })).filter(c => c.on.length);
+    const where = filterLabel();
+    const hidden = all.length - cards.length;
+    status.textContent = cards.length
+      ? `${cards.length} ${cards.length === 1 ? "titel" : "titels"} op ${where}.` + (hidden ? ` ${hidden} andere ${hidden === 1 ? "staat" : "staan"} niet op ${where}.` : "")
+      : `Niets gevonden op ${where} voor “${raw}”.` + (hidden ? ` (${hidden} ${hidden === 1 ? "titel staat" : "titels staan"} wel op andere diensten.)` : "");
     hits.replaceChildren(...cards.map(({ r, on }) => makeCard(r, on)));
   }
   document.getElementById("search").addEventListener("submit", e => {
@@ -552,7 +629,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     sugg.hidden = true; qIn.setAttribute("aria-expanded", "false"); qIn.removeAttribute("aria-activedescendant"); active = -1;
   }
   function setActive(i) {
-    const opts = [...sugg.children];
+    const opts = [...sugg.querySelectorAll('[role="option"]')];
     active = (i + opts.length) % opts.length;
     opts.forEach((o, k) => o.setAttribute("aria-selected", String(k === active)));
     qIn.setAttribute("aria-activedescendant", opts[active].id);
@@ -564,14 +641,17 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     if (i < suggItems.length) openTitle(suggItems[i]);
     else { renderResults(raw); searchTitles(raw); }
   }
-  function showSugg(items, raw) {
+  function showSugg(allItems, raw) {
+    const items = allItems.filter(r => onActive(r.stream).length).slice(0, 6);
     suggItems = items;
     const opts = items.map((r, i) => el("li", { id: `sugg-${i}`, role: "option", ariaSelected: "false",
       onmousedown(e) { e.preventDefault(); }, onclick() { pick(i); } }, [
       r.thumb ? el("img", { src: r.thumb, alt: "", loading: "lazy" }) : el("span", { className: "nothumb" }),
       el("span", {}, [el("span", { className: "t", textContent: r.title }),
         el("span", { className: "m", textContent: [r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ") })]),
+      el("span", { className: "badges", ariaLabel: `Op ${onActive(r.stream).map(x => x.name).join(", ")}` }, onActive(r.stream).slice(0, 3).map(badge)),
     ]));
+    if (!items.length) opts.push(el("li", { className: "none", role: "presentation", textContent: `Geen suggesties op ${filterLabel()}.` }));
     opts.push(el("li", { id: `sugg-${items.length}`, role: "option", ariaSelected: "false", className: "all",
       textContent: `Alle resultaten voor “${raw}” →`, onmousedown(e) { e.preventDefault(); }, onclick() { pick(items.length); } }));
     sugg.replaceChildren(...opts);
@@ -583,6 +663,8 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     if (raw.length < 2) { closeSugg(); return; }
     const key = raw.toLowerCase();
     if (suggCache.has(key)) { showSugg(suggCache.get(key), raw); return; }
+    const allRow = sugg.querySelector(".all");   // keep the "all results" row in step while the new list loads
+    if (allRow) allRow.textContent = `Alle resultaten voor “${raw}” →`;
     suggTimer = setTimeout(async () => {
       const seq = ++suggSeq;
       const data = await api(`suggest.php?q=${encodeURIComponent(raw)}`);
@@ -612,7 +694,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   }
   async function loadDiscover(more = false) {
     const status = document.getElementById("disc-status"), grid = document.getElementById("disc"), btn = document.getElementById("more");
-    const ids = myServices().map(s => s.id);
+    const ids = activeServices().map(s => s.id);
     if (!more) { disc.page = 1; grid.replaceChildren(); }
     btn.hidden = true;
     if (!ids.length) { status.textContent = "Kies eerst je diensten via Mijn diensten."; return; }
@@ -622,7 +704,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     if (seq !== disc.seq) return;
     if (data.error) { status.textContent = data.error; return; }
     status.textContent = grid.children.length || (data.results || []).length ? "" : "Niets gevonden met deze filters.";
-    grid.append(...(data.results || []).map(r => makeCard(r)));
+    grid.append(...(data.results || []).map(r => ({ r, on: onActive(r.stream) })).filter(c => c.on.length).map(c => makeCard(c.r, c.on)));
     disc.pages = data.pages || 1;
     btn.hidden = disc.page >= disc.pages;
   }
@@ -686,7 +768,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     store("stream-list", list); t.value = ""; renderList();
   });
 
-  renderTiles(); renderList();
+  renderFilter(); renderTiles(); renderList();
   // Open the checklist until everything is ticked off on this device.
   if (myServices().some(x => !loggedIn.includes(x.id))) document.getElementById("login-box").open = true;
 })();

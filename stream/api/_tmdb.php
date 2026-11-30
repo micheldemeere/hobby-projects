@@ -161,3 +161,62 @@ function card(array $r, string $type): array {
         'gids'   => array_map('intval', $r['genre_ids'] ?? array_column($r['genres'] ?? [], 'id')),   // genre ids, used for the kids filter
     ];
 }
+
+// TMDB's own provider ids for NL, looked up by name once a day.
+function provider_ids(string $type): array {
+    $file = tmp_dir() . "/providers-$type";
+    if (is_readable($file) && filemtime($file) > time() - 86400) return json_decode((string)file_get_contents($file), true);
+    $list = tmdb_get("/watch/providers/$type", ['watch_region' => COUNTRY, 'language' => LANG]);
+    if ($list === null) fail(502, 'TMDB gaf geen antwoord.');
+    $ids = [];
+    foreach (SERVICE_MATCH as $svc => $re)
+        foreach ($list['results'] ?? [] as $p)
+            if (preg_match($re, (string)$p['provider_name'])) $ids[$svc][] = (int)$p['provider_id'];
+    @file_put_contents($file, json_encode($ids), LOCK_EX);
+    return $ids;
+}
+
+// The services the page asks about (?services=netflix,disney,...), limited to ones Stream 1 knows.
+function requested_services(): array {
+    return array_values(array_intersect(explode(',', (string)($_GET['services'] ?? '')), array_keys(SERVICE_MATCH)));
+}
+
+// The most popular films and series on the given services (5 pages of each, ~200 titles), cached for 12 hours.
+// Used to suggest everything that starts with one or two letters.
+function popular_pool(array $services): array {
+    $file = tmp_dir() . '/pool-' . hash('sha256', implode(',', $services));
+    if (is_readable($file) && filemtime($file) > time() - 12 * 3600) return json_decode((string)file_get_contents($file), true) ?: [];
+    $reqs = [];
+    foreach (['movie', 'tv'] as $type) {
+        $map = provider_ids($type);
+        $ids = [];
+        foreach ($services as $s) $ids = array_merge($ids, $map[$s] ?? []);
+        if (!$ids) continue;
+        for ($p = 1; $p <= 5; $p++) $reqs["$type|$p"] = ["/discover/$type", [
+            'language' => LANG, 'watch_region' => COUNTRY, 'include_adult' => 'false', 'page' => $p,
+            'with_watch_providers' => implode('|', array_unique($ids)), 'with_watch_monetization_types' => 'flatrate|free|ads',
+            'sort_by' => 'popularity.desc',
+        ]];
+    }
+    $pool = [];
+    foreach (($reqs ? tmdb_many($reqs) : []) as $k => $d) {
+        $type = explode('|', $k)[0];
+        foreach ($d['results'] ?? [] as $r) $pool[] = $r + ['media_type' => $type];
+    }
+    @file_put_contents($file, json_encode($pool), LOCK_EX);
+    return $pool;
+}
+
+// Does a title start with these letters? Ignores case, accents and a leading article (The Last of Us -> L).
+function starts_with_letters(string $title, string $q): bool {
+    $norm = function (string $t): string {
+        $t = mb_strtolower(trim($t));
+        $t = strtr($t, ['á'=>'a','à'=>'a','ä'=>'a','â'=>'a','é'=>'e','è'=>'e','ë'=>'e','ê'=>'e','í'=>'i','ï'=>'i','ó'=>'o','ö'=>'o','ô'=>'o','ú'=>'u','ü'=>'u','ç'=>'c','ñ'=>'n']);
+        return $t;
+    };
+    $t = $norm($title); $q = $norm($q);
+    if ($t === '' || $q === '') return false;
+    if (str_starts_with($t, $q)) return true;
+    $bare = preg_replace('/^(the|de|het|een|a|an|le|la|les|el|los)\s+/u', '', $t);
+    return str_starts_with($bare, $q);
+}

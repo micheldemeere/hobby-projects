@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Stream 1</title>
+<meta name="robots" content="noindex, nofollow">
 <meta name="description" content="Eén startscherm voor al je streamingdiensten: zoek overal tegelijk, open een dienst met één tik en houd één kijklijst bij.">
 <meta name="theme-color" content="#0c0b10">
 <link rel="manifest" href="manifest.webmanifest">
@@ -58,6 +59,23 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .results a:hover { border-color: var(--accent); }
 .results .dot { width: 10px; height: 10px; border-radius: 50%; }
 .results .jw { border-style: dashed; }
+.status { margin: 0; color: var(--muted); font-size: 14px; }
+.status:empty { display: none; }
+.sub-label { margin: 6px 0 0; font: 500 12px/1 var(--mono); color: var(--muted); }
+.hits { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
+.hit { display: grid; grid-template-rows: auto 1fr; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.hit.off { opacity: .72; }
+.hit .poster { aspect-ratio: 2 / 3; background: var(--line); display: block; width: 100%; object-fit: cover; }
+.hit .noposter { aspect-ratio: 2 / 3; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--muted); font: 20px/1.1 var(--display); background: var(--line); }
+.hit .body { display: grid; gap: 8px; align-content: start; padding: 10px 12px 12px; }
+.hit h3 { margin: 0; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
+.hit .meta { font: 12px/1 var(--mono); color: var(--muted); }
+.hit .on { display: flex; flex-wrap: wrap; gap: 6px; }
+.hit .on a { font: 600 12px/1 var(--body); text-decoration: none; border-radius: 4px; padding: 7px 8px; background: var(--bg); color: var(--fg); }
+.hit .on a:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hit .elsewhere { font-size: 12px; color: var(--muted); margin: 0; }
+.hit .acts { display: flex; justify-content: space-between; gap: 8px; font: 500 12px/1 var(--mono); }
+.hit .acts a, .hit .acts button { color: var(--accent); background: none; border: 0; padding: 4px 0; cursor: pointer; text-decoration: none; font: inherit; }
 
 section { display: grid; gap: 14px; }
 h2 { margin: 0; font: 500 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
@@ -160,7 +178,10 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       <input id="q" type="search" placeholder="Zoek een film of serie…" autocomplete="off" aria-label="Zoek een film of serie">
       <button class="btn primary" type="submit">Zoek</button>
     </form>
-    <div class="results" id="results" aria-live="polite"></div>
+    <p class="status" id="hits-status" aria-live="polite"></p>
+    <ul class="hits" id="hits"></ul>
+    <p class="sub-label" id="results-label" hidden>Of zoek zelf op een dienst</p>
+    <div class="results" id="results"></div>
   </section>
 
   <section aria-labelledby="svc-title">
@@ -191,7 +212,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     <p class="hint">Je keuzes en kijklijst worden alleen in deze browser bewaard. Inloggen doe je bij de diensten zelf.</p>
   </section>
 
-  <footer>Startscherm dat doorlinkt naar je eigen abonnementen; niet verbonden aan een van de diensten. <span id="year"></span> · Michel de Meere</footer>
+  <footer>Startscherm dat doorlinkt naar je eigen abonnementen; niet verbonden aan een van de diensten. Titels en "waar te kijken" komen van TMDB; dit product gebruikt de TMDB API maar is niet goedgekeurd of gecertificeerd door TMDB. <span id="year"></span> · Michel de Meere</footer>
 </main>
 
 <dialog id="dlg" aria-labelledby="dlg-title">
@@ -340,6 +361,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
 
   function renderResults(raw) {
     const box = document.getElementById("results");
+    document.getElementById("results-label").hidden = !raw;
     if (!raw) { box.replaceChildren(); return; }
     const q = encodeURIComponent(raw);
     const links = myServices().map(s => {
@@ -384,8 +406,74 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   });
   document.getElementById("edit").addEventListener("click", openPicker);
 
+  // Title search through the site's own api/search.php (TMDB key stays on the server).
+  // TMDB provider names are matched to your services by name.
+  const PROVIDER_MATCH = {
+    netflix: /netflix/i, disney: /disney/i, prime: /amazon prime|prime video/i, videoland: /videoland/i,
+    hbo: /hbo|^max$/i, sky: /skyshowtime/i, npo: /npo/i, apple: /apple tv/i, crunchy: /crunchyroll/i,
+    goanime: /goanime/i, pathe: /path[eé]/i, youtube: /youtube premium/i,
+  };
+  let searchSeq = 0;
+  async function searchTitles(raw) {
+    const status = document.getElementById("hits-status"), hits = document.getElementById("hits");
+    const seq = ++searchSeq;
+    hits.replaceChildren();
+    if (!raw) { status.textContent = ""; return; }
+    status.textContent = "Zoeken…";
+    let data;
+    try {
+      const res = await fetch(`api/search.php?q=${encodeURIComponent(raw)}`, { headers: { Accept: "application/json" } });
+      data = await res.json().catch(() => ({ error: "Onverwacht antwoord van de server." }));
+      if (!res.ok && !data.error) data.error = `Zoeken mislukt (${res.status}).`;
+    } catch { data = { error: "Zoeken is niet bereikbaar. Gebruik de knoppen hieronder." }; }
+    if (seq !== searchSeq) return;   // a newer search started meanwhile
+    if (data.error) { status.textContent = data.error; return; }
+
+    const mineNow = myServices();
+    const cards = (data.results || []).map(r => {
+      const on = mineNow.filter(s => (r.stream || []).some(n => PROVIDER_MATCH[s.id]?.test(n)));
+      return { r, on };
+    }).sort((a, b) => (b.on.length > 0) - (a.on.length > 0));
+    const count = cards.filter(c => c.on.length).length;
+    status.textContent = cards.length
+      ? `${cards.length} titels gevonden, ${count} op jouw diensten.`
+      : `Niets gevonden voor “${raw}”.`;
+
+    hits.replaceChildren(...cards.map(({ r, on }) => {
+      const q = encodeURIComponent(r.title);
+      const pic = r.poster
+        ? el("img", { className: "poster", src: r.poster, alt: "", loading: "lazy" })
+        : el("div", { className: "noposter", textContent: r.title });
+      const body = el("div", { className: "body" }, [
+        el("h3", { textContent: r.title }),
+        el("span", { className: "meta", textContent: [r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ") }),
+      ]);
+      if (on.length) {
+        body.append(el("div", { className: "on" }, on.map(s => {
+          const look = LOOKS[s.id] || {};
+          const a = el("a", { href: s.search ? s.search(q) : (s.searchPage || s.home), ...ext, textContent: s.name, ariaLabel: `Kijk ${r.title} op ${s.name}` });
+          a.style.setProperty("--bg", look.bg || s.c); a.style.setProperty("--fg", look.fg || "#fff");
+          return a;
+        })));
+      } else {
+        const other = (r.stream || []).slice(0, 3).join(", ");
+        body.append(el("p", { className: "elsewhere", textContent: other ? `Niet bij jouw diensten. Wel op: ${other}` : "Nu op geen enkele abonnementsdienst in Nederland." }));
+      }
+      body.append(el("div", { className: "acts" }, [
+        el("button", { type: "button", textContent: "+ Kijklijst", onclick(e) {
+          list.unshift({ title: r.title, svc: on[0]?.id || "" }); store("stream-list", list); renderList();
+          e.currentTarget.textContent = "✓ Op je lijst"; e.currentTarget.disabled = true;
+        } }),
+        r.link ? el("a", { href: r.link, ...ext, textContent: "Info" }) : "",
+      ]));
+      return el("li", { className: on.length ? "hit" : "hit off" }, [pic, body]);
+    }));
+  }
+
   document.getElementById("search").addEventListener("submit", e => {
-    e.preventDefault(); renderResults(document.getElementById("q").value.trim());
+    e.preventDefault();
+    const raw = document.getElementById("q").value.trim();
+    renderResults(raw); searchTitles(raw);
   });
   document.getElementById("add").addEventListener("submit", e => {
     e.preventDefault();

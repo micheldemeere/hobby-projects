@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unica+One&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unica+One&family=Bebas+Neue&family=Nunito:wght@800;900&family=Montserrat:ital,wght@0,700;0,800;1,800&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
 /* Layout: a TV-style home screen. Search on top, service tiles in a grid, then the watchlist. */
 :root {
@@ -66,12 +66,25 @@ h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .hint { margin: 0; color: var(--muted); font-size: 14px; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-.tile { position: relative; aspect-ratio: 16 / 10; border-radius: 10px; display: flex; align-items: flex-end; padding: 14px;
-  color: #fff; text-decoration: none; overflow: hidden; background: var(--c); box-shadow: inset 0 -60px 60px -30px rgba(0,0,0,.45);
-  transition: transform .15s; }
-.tile:hover, .tile:focus-visible { transform: translateY(-2px); }
-.tile .name { font: 24px/1 var(--display); letter-spacing: .04em; text-shadow: 0 1px 2px rgba(0,0,0,.4); }
-.tile .mark { position: absolute; top: 10px; right: 12px; font: 48px/1 var(--display); opacity: .28; }
+/* Each tile takes its service's own colours and wordmark style (set per service in LOOKS below; no logo files). */
+.tile { position: relative; aspect-ratio: 16 / 10; border-radius: 10px; display: flex; align-items: center; justify-content: center; padding: 14px;
+  color: var(--fg, #fff); text-decoration: none; overflow: hidden; background: var(--bg, var(--c));
+  box-shadow: 0 0 0 1px rgba(255,255,255,.06) inset; transition: transform .15s, box-shadow .15s; }
+.tile:hover, .tile:focus-visible { transform: translateY(-2px); box-shadow: 0 0 0 2px var(--fg, #fff) inset; }
+.tile .name { font-family: var(--font, var(--body)); font-weight: var(--weight, 700); font-size: var(--size, 24px); line-height: 1;
+  letter-spacing: var(--ls, 0); text-transform: var(--tt, none); font-style: var(--fs, normal); text-align: center;
+  background: var(--ink-bg, none); -webkit-background-clip: var(--clip, border-box); background-clip: var(--clip, border-box);
+  -webkit-text-fill-color: var(--fill, currentColor); }
+.tile .name small { display: block; font-size: .5em; letter-spacing: .08em; margin-top: 4px; opacity: .85; }
+.tile.has-logo { flex-direction: column; gap: 10px; }
+.tile .logo { display: flex; height: 46%; max-width: 80%; }
+.tile .logo svg { height: 100%; width: auto; max-width: 100%; }
+/* Wordmark logos (Prime Video, HBO Max) sit in a square icon box, so scale the box past the tile and let it crop. */
+.tile .logo.wide { position: absolute; inset: 0; height: auto; max-width: none; justify-content: center; align-items: center; }
+.tile .logo.wide svg { width: 80%; height: auto; max-width: none; }
+.tile.has-wide .name { display: none; }
+.tile.has-logo .name { --size: 13px; --ls: .06em; }
+.tile.has-logo .name small { display: inline; font-size: 1em; margin: 0 0 0 .3em; }
 
 dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); padding: 0; width: min(560px, calc(100vw - 32px)); }
 dialog::backdrop { background: rgba(0,0,0,.5); }
@@ -95,10 +108,31 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .item button.del:hover { color: var(--danger); }
 .empty { color: var(--muted); font-size: 14px; border: 1px dashed var(--line); border-radius: 8px; padding: 16px; margin: 0; }
 
+.tile .todo { position: absolute; top: 10px; right: 10px; width: 10px; height: 10px; border-radius: 50%; font-size: 0;
+  background: #ffd60a; box-shadow: 0 0 0 2px rgba(0,0,0,.55); z-index: 1; }
+.legend { margin: 0; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.legend i { width: 10px; height: 10px; border-radius: 50%; background: #ffd60a; box-shadow: 0 0 0 2px rgba(0,0,0,.25); }
+.login { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.login summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer; list-style: none; font-weight: 500; }
+.login summary::-webkit-details-marker { display: none; }
+.login .toggle { font: 500 13px/1 var(--mono); color: var(--accent); }
+.login[open] .toggle { font-size: 0; }
+.login[open] .toggle::after { content: "Verberg"; font-size: 13px; }
+.login .hint { padding: 0 16px; }
+.logins { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.logins li { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.logins li:last-child { border-bottom: 0; }
+.logins .bar { width: 6px; height: 28px; border-radius: 3px; background: var(--c); }
+.logins label { display: flex; align-items: center; gap: 10px; cursor: pointer; overflow-wrap: anywhere; }
+.logins input { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+.logins a { font: 500 13px/1 var(--mono); color: var(--accent); text-decoration: none; border: 1px solid var(--accent); border-radius: 4px; padding: 9px 10px; white-space: nowrap; }
+.logins a:hover { background: var(--accent); color: var(--accent-ink); }
+.logins .ok label { color: var(--muted); }
+
 footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
 @media (max-width: 560px) {
   .tiles { grid-template-columns: repeat(2, 1fr); gap: 10px; }
-  .tile .name { font-size: 20px; }
+  .tile:not(.has-logo) .name { font-size: 20px; }
   .add { grid-template-columns: 1fr; }
   .item { gap: 8px; }
 }
@@ -128,7 +162,17 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   <section aria-labelledby="svc-title">
     <h2 id="svc-title">Mijn diensten</h2>
     <div class="tiles" id="tiles"></div>
+    <p class="legend" id="legend" hidden><i></i>nog niet ingelogd op dit apparaat</p>
     <p class="empty" id="no-svc" hidden>Je hebt nog geen diensten gekozen. Kies via <b>Mijn diensten</b> waar je lid van bent.</p>
+  </section>
+
+  <section aria-labelledby="login-title" id="login-sec">
+    <h2 id="login-title">Inloggen</h2>
+    <details class="login" id="login-box">
+      <summary><span id="login-count"></span><span class="toggle">Toon</span></summary>
+      <p class="hint">Log op dit apparaat één keer in bij elke dienst, op hun eigen site. Daarna onthoudt je browser het en openen de tegels en zoekknoppen meteen je account. Stream 1 ziet of bewaart je wachtwoorden nooit.</p>
+      <ul class="logins" id="logins"></ul>
+    </details>
   </section>
 
   <section aria-labelledby="list-title">
@@ -156,14 +200,16 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   </form>
 </dialog>
 
+<script src="logos.js"></script>
 <script>
 (() => {
   document.getElementById("year").textContent = new Date().getFullYear();
 
   // Services available in NL. `search` builds a search link where the service supports one; otherwise we open its home page.
   const SERVICES = [
-    { id: "netflix",  name: "Netflix",       c: "#b20710", home: "https://www.netflix.com/browse", search: q => `https://www.netflix.com/search?q=${q}` },
-    { id: "disney",   name: "Disney+",       c: "#0e3a8a", home: "https://www.disneyplus.com/",    search: q => `https://www.disneyplus.com/search?q=${q}` },
+    // `login` is the service's own sign-in page where known; otherwise its home page, which has a sign-in button.
+    { id: "netflix",  name: "Netflix",       c: "#b20710", home: "https://www.netflix.com/browse", login: "https://www.netflix.com/login",    search: q => `https://www.netflix.com/search?q=${q}` },
+    { id: "disney",   name: "Disney+",       c: "#0e3a8a", home: "https://www.disneyplus.com/",    login: "https://www.disneyplus.com/login", search: q => `https://www.disneyplus.com/search?q=${q}` },
     { id: "prime",    name: "Prime Video",   c: "#0f79af", home: "https://www.primevideo.com/",    search: q => `https://www.primevideo.com/search?phrase=${q}` },
     { id: "videoland",name: "Videoland",     c: "#c4122f", home: "https://v2.videoland.com/",         search: q => `https://v2.videoland.com/zoeken?query=${q}` },
     { id: "hbo",      name: "HBO Max",       c: "#3b1a8f", home: "https://www.hbomax.com/",          search: q => `https://www.hbomax.com/search/result?q=${q}` },
@@ -177,6 +223,24 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   ];
   const byId = Object.fromEntries(SERVICES.map(s => [s.id, s]));
 
+  // Tile look per service: their brand colours and a font close to their wordmark. `sub` adds a small second line.
+  const LOOKS = {
+    netflix:   { bg: "#000000", fg: "#e50914", font: "'Bebas Neue'", size: "40px", ls: ".04em", tt: "uppercase", weight: 400 },
+    disney:    { bg: "radial-gradient(120% 90% at 50% 110%, #1f80e0 0%, #0b2a6b 45%, #040714 100%)", fg: "#ffffff", font: "Montserrat", fs: "italic", weight: 800, size: "28px" },
+    prime:     { wide: true, bg: "#00050d", fg: "#1a98ff", font: "Nunito", weight: 900, size: "26px", tt: "lowercase", label: "prime", sub: "video" },
+    videoland: { bg: "#e3001b", fg: "#ffffff", font: "Nunito", weight: 900, size: "26px", tt: "lowercase" },
+    hbo:       { bg: "linear-gradient(135deg, #0a1aa6 0%, #002be7 45%, #000514 100%)", fg: "#ffffff", font: "Montserrat", weight: 800, size: "24px", ls: ".06em", tt: "uppercase" },
+    sky:       { bg: "#08061a", fg: "#ff4f8b", font: "Montserrat", weight: 800, size: "21px",
+                 inkBg: "linear-gradient(90deg, #ff3d6e, #b44dff 55%, #3d7bff)", clip: "text", fill: "transparent" },
+    npo:       { bg: "#ff6d00", fg: "#ffffff", font: "Montserrat", weight: 800, size: "28px", tt: "uppercase", label: "NPO", sub: "PLUS" },
+    apple:     { bg: "#000000", fg: "#f5f5f7", font: "system-ui, -apple-system, 'Helvetica Neue', sans-serif", weight: 600, size: "26px" },
+    crunchy:   { bg: "#f47521", fg: "#ffffff", font: "Nunito", weight: 900, size: "22px", tt: "lowercase" },
+    goanime:   { bg: "#5b1a99", fg: "#ffffff", font: "Montserrat", weight: 800, size: "26px" },
+    pathe:     { bg: "#ffc426", fg: "#000000", font: "Montserrat", weight: 800, size: "22px" },
+    youtube:   { bg: "#0f0f0f", fg: "#ffffff", font: "Montserrat", weight: 800, size: "24px", ls: "-.02em", mark: "#ff0000" },
+  };
+  const VARS = { bg: "--bg", fg: "--fg", font: "--font", size: "--size", ls: "--ls", tt: "--tt", fs: "--fs", weight: "--weight", inkBg: "--ink-bg", clip: "--clip", fill: "--fill" };
+
   // Per-viewer storage; can be unavailable (private mode), so every access is guarded.
   const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
   const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -184,6 +248,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   const DEFAULT_MINE = ["netflix", "disney", "prime", "videoland", "hbo", "sky", "npo"];
   let mine = load("stream-mine", DEFAULT_MINE);
   let list = load("stream-list", []);
+  let loggedIn = load("stream-loggedin", []);
 
   const el = (tag, props = {}, kids = []) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
   const ext = { target: "_blank", rel: "noopener" };
@@ -192,14 +257,51 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   function renderTiles() {
     const s = myServices();
     document.getElementById("tiles").replaceChildren(...s.map(x => {
-      const a = el("a", { className: "tile", href: x.home, ...ext, ariaLabel: `Open ${x.name}` },
-        [el("span", { className: "mark", textContent: x.name[0] }), el("span", { className: "name", textContent: x.name })]);
+      const look = LOOKS[x.id] || {};
+      const name = el("span", { className: "name" }, [look.label || x.name]);
+      if (look.sub) name.append(el("small", { textContent: look.sub }));
+      const svg = (window.STREAM_LOGOS || {})[x.id];
+      const a = el("a", { className: "tile", href: x.home, ...ext, ariaLabel: `Open ${x.name}` }, [name]);
+      if (svg) {
+        // Logos come from the vendored logos.js in this folder, not from user input.
+        const logo = el("span", { className: look.wide ? "logo wide" : "logo", innerHTML: svg });
+        if (look.wide) a.classList.add("has-wide");
+        if (look.mark) logo.style.color = look.mark;
+        a.classList.add("has-logo"); a.prepend(logo);
+      }
+      if (!loggedIn.includes(x.id)) a.prepend(el("span", { className: "todo", textContent: "nog inloggen" }));
       a.style.setProperty("--c", x.c);
+      for (const [k, v] of Object.entries(VARS)) if (look[k] != null) a.style.setProperty(v, look[k]);
       return a;
     }));
     document.getElementById("no-svc").hidden = s.length > 0;
+    document.getElementById("legend").hidden = !s.some(x => !loggedIn.includes(x.id));
+    renderLogins();
     const sel = document.getElementById("add-svc");
     sel.replaceChildren(...s.map(x => el("option", { value: x.id, textContent: x.name })), el("option", { value: "", textContent: "Weet ik nog niet" }));
+  }
+
+  // Login checklist: per device, since each browser keeps its own sign-ins.
+  function renderLogins() {
+    const s = myServices();
+    const done = s.filter(x => loggedIn.includes(x.id)).length;
+    document.getElementById("login-sec").hidden = s.length === 0;
+    document.getElementById("login-count").textContent = done === s.length
+      ? `Ingelogd bij alle ${s.length} diensten op dit apparaat ✓`
+      : `${done} van ${s.length} diensten ingelogd op dit apparaat`;
+    document.getElementById("logins").replaceChildren(...s.map(x => {
+      const on = loggedIn.includes(x.id);
+      const bar = el("span", { className: "bar" }); bar.style.setProperty("--c", x.c);
+      const box = el("input", { type: "checkbox", checked: on, onchange(e) {
+        loggedIn = e.target.checked ? [...new Set([...loggedIn, x.id])] : loggedIn.filter(i => i !== x.id);
+        store("stream-loggedin", loggedIn); renderTiles();
+      } });
+      return el("li", { className: on ? "ok" : "" }, [
+        bar,
+        el("label", {}, [box, on ? `${x.name}: ingelogd` : x.name]),
+        el("a", { href: x.login || x.home, ...ext, textContent: "Inloggen →", ariaLabel: `Inloggen bij ${x.name}` }),
+      ]);
+    }));
   }
 
   function renderResults(raw) {
@@ -260,6 +362,8 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   });
 
   renderTiles(); renderList();
+  // Open the checklist until everything is ticked off on this device.
+  if (myServices().some(x => !loggedIn.includes(x.id))) document.getElementById("login-box").open = true;
 })();
 </script>
 </body>

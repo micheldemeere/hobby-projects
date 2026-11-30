@@ -2,17 +2,13 @@
 
 A feedback-loop music visualizer in one HTML file (WebGL2), live at https://ai.micheldemeere.nl/visualizer/.
 
-## Audio sources
+It listens through the microphone: the page asks for access as soon as it opens. Browsers keep audio paused until the first click or key press, so the page says "Click anywhere to start" until then.
 
-- **Spotify player**: press *Spotify player* (or `S`), log in with your Spotify account, and play music. The page becomes a Spotify Connect device called "mDm@ Visualizer", so you can also pick it from the Spotify app. Press *Visualize*, choose *This tab* and keep tab audio on. Needs Spotify Premium and Chrome or Edge.
-- **Microphone**: press *Mic* and allow access. Pick another input (e.g. BlackHole or VB-Cable for system audio) from the dropdown.
+## Controls
 
-## Spotify setup (one time)
-
-1. Create an app at https://developer.spotify.com/dashboard and select **Web API** and **Web Playback SDK**.
-2. Add the redirect URI `https://ai.micheldemeere.nl/visualizer/` (exactly, with the trailing slash). For local testing add `http://127.0.0.1:8000/visualizer/`.
-3. Under **User Management**, add the Spotify accounts that may log in (apps in development mode only allow listed users).
-4. Put the app's **Client ID** in `SPOTIFY_CLIENT_ID` in `index.html`. The Client ID is public; no client secret is used (OAuth with PKCE).
+- **Click** anywhere on the picture: next visualization
+- `Space` / `→` next, `B` / `←` previous, `A` auto-cycle, `C` calm mode, `F` fullscreen, `H` hide controls
+- The input dropdown (shown when there is more than one) picks another microphone, or a loopback device such as BlackHole or VB-Cable to visualize your computer's own sound.
 
 ## Run locally
 

@@ -1,12 +1,10 @@
-# Allow the visualizer to use the microphone, tab capture and fullscreen.
-# autoplay and encrypted-media are left at their defaults so the Spotify
-# Web Playback SDK's frame can use them (its iframe asks for them itself).
+# Allow the visualizer to use the microphone and fullscreen.
 # Values stay free of quotes: LiteSpeed passes escaped quotes through literally.
 <IfModule mod_headers.c>
-  Header always set Permissions-Policy "microphone=(self), display-capture=(self), fullscreen=(self)"
+  Header always set Permissions-Policy "microphone=(self), fullscreen=(self)"
 </IfModule>
 
-# Send visitors to HTTPS: browsers only allow mic and tab capture on secure pages.
+# Send visitors to HTTPS: browsers only allow the microphone on secure pages.
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteCond %{HTTPS} !=on

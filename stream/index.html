@@ -92,6 +92,9 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .status { margin: 0; color: var(--muted); font-size: 14px; }
 .status:empty { display: none; }
 /* Titles found but not on your services (or outside your filter), with the reason; tap opens the title. */
+.other-sec { display: grid; gap: 12px; margin-top: 8px; }
+.on a.other-svc { --bg: var(--line); --fg: var(--ink); }
+.on a.other-svc .badge { --bg: var(--surface); }
 .why { display: grid; gap: 6px; }
 .why .lbl { margin: 0; font: 500 12px/1.3 var(--mono); color: var(--muted); }
 .why button { justify-self: start; text-align: left; border: 0; background: none; padding: 4px 0; cursor: pointer; color: var(--muted); font: 14px/1.4 var(--body); }
@@ -211,6 +214,10 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     </form>
     <p class="status" id="hits-status" aria-live="polite"></p>
     <ul class="hits" id="hits"></ul>
+    <div class="other-sec" id="hits-other-sec" hidden>
+      <p class="sub-label">Op diensten die je niet hebt</p>
+      <ul class="hits" id="hits-other"></ul>
+    </div>
     <div class="why" id="hits-why" hidden></div>
     <p class="sub-label" id="results-label" hidden>Of zoek zelf op een dienst</p>
     <div class="results" id="results"></div>
@@ -498,12 +505,26 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     return el("li", { className: on && !on.length ? "hit off" : "hit" }, [open, body]);
   }
 
+  // Row of chips for services you don't subscribe to. Known services open the film through go.php,
+  // others open TMDB's page with every way to watch it.
+  const SERVICE_BY_PROVIDER = n => SERVICES.find(s => PROVIDER_MATCH[s.id]?.test(n));
+  function otherRow(r, names) {
+    return el("div", { className: "on" }, names.slice(0, 2).map(n => {
+      const s = SERVICE_BY_PROVIDER(n);
+      const href = s ? `api/go.php?svc=${s.id}&type=${r.type}&id=${r.id}&q=${encodeURIComponent(r.title)}` : (r.link || `https://www.themoviedb.org/${r.type}/${r.id}/watch?locale=NL`);
+      return el("a", { className: "other-svc", href, ...ext, ariaLabel: `Kijk ${r.title} op ${n}` },
+        [s ? badge(s) : "", el("span", { className: "nm", textContent: n })]);
+    }));
+  }
+  const othersOf = r => (r.stream || []).filter(n => !isMine(n));
+
   // --- Search
   let searchSeq = 0;
   async function searchTitles(raw) {
     const status = document.getElementById("hits-status"), hits = document.getElementById("hits");
     const seq = ++searchSeq;
     hits.replaceChildren(); renderWhy([]);
+    document.getElementById("hits-other").replaceChildren(); document.getElementById("hits-other-sec").hidden = true;
     if (!raw) { status.textContent = ""; return; }
     status.textContent = "Zoeken…";
     const data = await api(`search.php?q=${encodeURIComponent(raw)}`);
@@ -516,7 +537,16 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       ? `${cards.length} ${kids ? "kinder" : ""}${cards.length === 1 ? "titel" : "titels"} op ${where}.`
       : `Geen ${kids ? "kindertitels" : "titels"} op ${where} voor “${raw}”.`;
     hits.replaceChildren(...cards.map(({ r, on }) => makeCard(r, on)));
-    renderWhy(all.filter(r => !cards.some(c => c.r === r)));
+    // Titles on services you don't have get their own cards; the rest is explained in grey.
+    const rest = all.filter(r => !cards.some(c => c.r === r));
+    const elsewhere = rest.filter(r => othersOf(r).length && !onMine(r.stream).length && kidsOk(r));
+    document.getElementById("hits-other").replaceChildren(...elsewhere.map(r => {
+      const li = makeCard(r);
+      li.querySelector(".body").append(otherRow(r, othersOf(r)));
+      return li;
+    }));
+    document.getElementById("hits-other-sec").hidden = !elsewhere.length;
+    renderWhy(rest.filter(r => !elsewhere.includes(r)));
   }
   // Up to five found titles that aren't shown, each with the reason (tap opens the title page).
   function renderWhy(rest) {
@@ -558,7 +588,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   }
   function showSugg(allItems, raw) {
     const mineItems = allItems.filter(r => onActive(r.stream).length && kidsOk(r)).slice(0, raw.length <= 2 ? 20 : 6);
-    const others = allItems.filter(r => !mineItems.includes(r)).slice(0, 3);
+    const others = allItems.filter(r => !mineItems.includes(r)).slice(0, 5);
     const items = [...mineItems, ...others];
     suggItems = items;
     const opts = items.map((r, i) => {
@@ -567,11 +597,13 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
         onmousedown(e) { e.preventDefault(); }, onclick() { pick(i); } }, [
         r.thumb ? el("img", { src: r.thumb, alt: "", loading: "lazy" }) : el("span", { className: "nothumb" }),
         el("span", {}, [el("span", { className: "t", textContent: r.title }),
-          el("span", { className: "m", textContent: off ? whyNot(r) : [r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ") })]),
+          el("span", { className: "m", textContent: off
+            ? (othersOf(r).length && !onMine(r.stream).length && kidsOk(r) ? `${[r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ")} · op ${othersOf(r).slice(0, 2).join(", ")}` : whyNot(r))
+            : [r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ") })]),
         off ? "" : el("span", { className: "badges", ariaLabel: `Op ${onActive(r.stream).map(x => x.name).join(", ")}` }, onActive(r.stream).slice(0, 3).map(badge)),
       ]);
     });
-    if (others.length) opts.splice(mineItems.length, 0, el("li", { className: "sep", role: "presentation", textContent: "Niet in je resultaten" }));
+    if (others.length) opts.splice(mineItems.length, 0, el("li", { className: "sep", role: "presentation", textContent: "Op andere diensten of niet te zien" }));
     if (!mineItems.length) opts.unshift(el("li", { className: "none", role: "presentation", textContent: `Geen ${kids ? "kindertitels" : "suggesties"} op ${filterLabel()}.` }));
     opts.push(el("li", { id: `sugg-${items.length}`, role: "option", ariaSelected: "false", className: "all",
       textContent: `Alle resultaten voor “${raw}” →`, onmousedown(e) { e.preventDefault(); }, onclick() { pick(items.length); } }));

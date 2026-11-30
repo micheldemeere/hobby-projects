@@ -83,7 +83,16 @@ body.ui-on .keys { opacity: 1; }
 .start button.primary { border-color: var(--hot); box-shadow: 0 0 24px rgba(255, 79, 216, .35); }
 .start input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .start .warn { font-size: 11px; color: var(--dim); border-left: 2px solid var(--hot); padding-left: 10px; }
+.start .hint { font-size: 12px; color: var(--dim); }
+.start .hint b { color: var(--ink); font-weight: 600; }
+.hud select { font: 600 11px/1 var(--mono); color: var(--ink); background: var(--glass); border: 1px solid var(--edge);
+  padding: 7px 8px; border-radius: 3px; max-width: 16rem; }
 .err { color: #ff8a9a; font-size: 12px; min-height: 1em; }
+.banner { position: fixed; left: 50%; transform: translateX(-50%); top: calc(64px + env(safe-area-inset-top, 0px));
+  width: min(34rem, calc(100% - 32px)); display: flex; gap: 12px; align-items: flex-start;
+  background: rgba(30, 10, 24, .92); border: 1px solid #ff8a9a; color: var(--ink); padding: 12px 14px; border-radius: 4px; font-size: 12px; }
+.banner span { flex: 1; min-width: 0; }
+.banner button { background: none; border: 0; color: var(--ink); cursor: pointer; font: inherit; padding: 0 2px; }
 .drop { position: fixed; inset: 12px; border: 2px dashed var(--cool); border-radius: 8px; display: grid; place-items: center;
   font: 28px var(--display); letter-spacing: .2em; color: var(--cool); background: rgba(5, 4, 10, .6); pointer-events: none; }
 </style>
@@ -94,7 +103,9 @@ body.ui-on .keys { opacity: 1; }
 <div class="hud" id="hud">
   <span class="brand">Phosphor Drift</span>
   <button id="bDemo" type="button" aria-pressed="false">Demo beat</button>
+  <button id="bTab" type="button" aria-pressed="false">Spotify / tab</button>
   <button id="bMic" type="button" aria-pressed="false">Mic</button>
+  <select id="devSel" aria-label="Audio input device" hidden></select>
   <label class="btn" for="fileHud">Load track<input id="fileHud" type="file" accept="audio/*"></label>
   <button id="bNext" type="button">Next preset</button>
   <button id="bAuto" type="button" aria-pressed="true">Auto-cycle</button>
@@ -105,6 +116,7 @@ body.ui-on .keys { opacity: 1; }
 
 <div class="keys"><kbd>Space</kbd> next &nbsp;<kbd>B</kbd> previous &nbsp;<kbd>A</kbd> auto &nbsp;<kbd>C</kbd> calm &nbsp;<kbd>F</kbd> fullscreen &nbsp;<kbd>H</kbd> hide controls</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="banner" id="banner" role="alert" hidden><span id="bannerText"></span><button id="bannerClose" type="button" aria-label="Dismiss">✕</button></div>
 <div class="drop" id="drop" hidden>Drop to play</div>
 
 <div class="start" id="start">
@@ -113,10 +125,12 @@ body.ui-on .keys { opacity: 1; }
     <p>A feedback-loop music visualizer. Every frame is the last frame, zoomed, twisted and recoloured, with fresh waveforms burned on top.</p>
     <div class="row">
       <button id="sDemo" class="primary" type="button">Play demo beat</button>
+      <button id="sTab" type="button">Capture Spotify tab</button>
       <button id="sMic" type="button">Use microphone</button>
       <label class="btn" for="fileStart">Load a track<input id="fileStart" type="file" accept="audio/*"></label>
     </div>
-    <p class="err" id="err"></p>
+    <p class="err" id="err" role="alert"></p>
+    <p class="hint">Spotify: open the Spotify web player in another tab, press <b>Capture Spotify tab</b>, pick that tab and switch on <b>Share tab audio</b>. Works in Chrome and Edge.</p>
     <p class="warn">Contains fast-moving colour and beat-synced flashes. Calm mode slows everything down and removes flashes; it is on by default if your system asks for reduced motion.</p>
   </div>
 </div>
@@ -287,7 +301,7 @@ resize();
  * ------------------------------------------------------------------ */
 let actx = null, analyser = null, outGain = null;
 let freq = null, wave = null;
-let mode = "none";       // none | demo | mic | file
+let mode = "none";       // none | demo | mic | tab | file
 let micStream = null, micNode = null;
 let audioEl = null, elNode = null;
 let demo = null;
@@ -307,6 +321,7 @@ function ensureAudio() {
 function stopAll() {
   if (demo) { demo.stop(); demo = null; }
   if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  liveStream = null;
   if (micNode) { micNode.disconnect(); micNode = null; }
   if (audioEl) audioEl.pause();
   mode = "none";
@@ -321,20 +336,88 @@ function startDemo() {
   toast("Demo beat");
 }
 
-async function startMic() {
+/* Why a capture failed, in words a person can act on. */
+function inSandbox() {
+  try { if (document.featurePolicy && !document.featurePolicy.allowsFeature("microphone")) return true; } catch (_) {}
+  return false;
+}
+function explain(e, what) {
+  if (!window.isSecureContext)
+    return `Your browser only allows ${what} on a secure page. Serve this folder with "python3 -m http.server" and open http://localhost:8000 instead of the file directly.`;
+  if (!navigator.mediaDevices || inSandbox())
+    return `This copy of the page runs inside a frame that blocks ${what} (the claude.ai preview does this). Open visualizer/index.html from the repo in your own browser.`;
+  switch (e && e.name) {
+    case "NotAllowedError": case "SecurityError":
+      return `${what[0].toUpperCase() + what.slice(1)} was blocked. Click the icon at the left of the address bar, allow it for this page, and try again. On macOS also check System Settings › Privacy & Security › Microphone for your browser.`;
+    case "NotFoundError": case "OverconstrainedError":
+      return "No audio input was found. Plug in a microphone or pick another device.";
+    case "NotReadableError": case "AbortError":
+      return "The device is busy or unavailable. Close other apps using it (Zoom, Discord, OBS) and try again.";
+    default:
+      return `Couldn't start ${what}: ${(e && e.message) || e}`;
+  }
+}
+function fail(msg, short) { errEl.textContent = msg; toast(short); if (!$("start").hidden) return; showError(msg); }
+
+let liveStream = null;           // the mic or capture stream currently feeding the analyser
+function useStream(stream, newMode, label) {
+  stopAll();
+  liveStream = stream;
+  micStream = stream;
+  micNode = actx.createMediaStreamSource(stream);
+  micNode.connect(analyser);
+  outGain.gain.value = 0;        // the source is already audible (or is a mic): don't play it twice
+  mode = newMode; syncButtons(); dismissStart();
+  for (const tr of stream.getTracks()) tr.addEventListener("ended", () => { if (liveStream === stream) { stopAll(); toast("Capture ended"); } });
+  toast(label);
+}
+
+async function startTab() {
   ensureAudio();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { fail(explain(null, "tab capture"), "Tab capture unavailable"); return; }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-    stopAll();
-    micStream = stream;
-    micNode = actx.createMediaStreamSource(stream);
-    micNode.connect(analyser);
-    outGain.gain.value = 0;        // don't play the mic back through the speakers
-    mode = "mic"; syncButtons(); dismissStart();
-    toast("Listening");
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,               // browsers require video in the request; we ignore it
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      systemAudio: "include", selfBrowserSurface: "exclude", preferCurrentTab: false,
+    });
+    if (!stream.getAudioTracks().length) {
+      stream.getTracks().forEach(t => t.stop());
+      fail("That share had no sound. Try again, choose the Spotify tab (not a window), and switch on “Share tab audio”. Firefox and Safari can't share tab audio; use Chrome or Edge.", "No audio in capture");
+      return;
+    }
+    useStream(stream, "tab", "Capturing tab audio");
   } catch (e) {
-    const msg = "Microphone access was blocked. Allow it in your browser's site settings, or load a track instead.";
-    errEl.textContent = msg; toast("Mic blocked");
+    if (e && e.name === "NotAllowedError" && window.isSecureContext && !inSandbox()) { toast("Capture cancelled"); return; }
+    fail(explain(e, "tab capture"), "Tab capture failed");
+  }
+}
+
+async function listDevices(currentId) {
+  const sel = $("devSel");
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "audioinput");
+    sel.replaceChildren(...devs.map((d, i) => {
+      const o = document.createElement("option");
+      o.value = d.deviceId; o.textContent = d.label || `Input ${i + 1}`;
+      o.selected = d.deviceId === currentId;
+      return o;
+    }));
+    sel.hidden = devs.length < 2;
+  } catch (_) { sel.hidden = true; }
+}
+
+async function startMic(deviceId) {
+  ensureAudio();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.isSecureContext) { fail(explain(null, "microphone access"), "Mic unavailable"); return; }
+  try {
+    const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    if (typeof deviceId === "string" && deviceId) audio.deviceId = { exact: deviceId };
+    const stream = await navigator.mediaDevices.getUserMedia({ audio });
+    useStream(stream, "mic", "Listening");
+    listDevices(stream.getAudioTracks()[0].getSettings().deviceId);
+  } catch (e) {
+    fail(explain(e, "microphone access"), "Mic blocked");
   }
 }
 
@@ -793,10 +876,12 @@ function toast(msg) {
 function syncButtons() {
   $("bDemo").setAttribute("aria-pressed", mode === "demo");
   $("bMic").setAttribute("aria-pressed", mode === "mic");
+  $("bTab").setAttribute("aria-pressed", mode === "tab");
+  if (mode !== "mic") $("devSel").hidden = true;
   $("bAuto").setAttribute("aria-pressed", auto);
   $("bCalm").setAttribute("aria-pressed", calm);
 }
-function dismissStart() { $("start").hidden = true; errEl.textContent = ""; poke(); }
+function dismissStart() { $("start").hidden = true; $("banner").hidden = true; errEl.textContent = ""; poke(); }
 
 let idleTimer = 0, uiLocked = false;
 function poke() {
@@ -815,9 +900,15 @@ function toggleFull() {
 }
 function toggleDemo() { mode === "demo" ? stopAll() : startDemo(); }
 function toggleMic() { mode === "mic" ? stopAll() : startMic(); }
+function toggleTab() { mode === "tab" ? stopAll() : startTab(); }
+function showError(msg) { $("bannerText").textContent = msg; $("banner").hidden = false; }
+$("bannerClose").onclick = () => { $("banner").hidden = true; };
 
 $("sDemo").onclick = startDemo;
-$("sMic").onclick = startMic;
+$("sMic").onclick = () => startMic();
+$("sTab").onclick = startTab;
+$("bTab").onclick = toggleTab;
+$("devSel").onchange = e => startMic(e.target.value);
 $("bDemo").onclick = toggleDemo;
 $("bMic").onclick = toggleMic;
 $("bNext").onclick = () => nextPreset(performance.now());

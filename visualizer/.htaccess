@@ -1,0 +1,12 @@
+# Allow the visualizer to use the microphone, tab capture and fullscreen.
+<IfModule mod_headers.c>
+  Header always set Permissions-Policy "microphone=(self), display-capture=(self), fullscreen=(self), autoplay=(self)"
+</IfModule>
+
+# Send visitors to HTTPS: browsers only allow mic and tab capture on secure pages.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+</IfModule>

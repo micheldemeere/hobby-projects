@@ -7,7 +7,7 @@
 //     1. the environment variable TMDB_KEY (Plesk: PHP settings / additional directives), or
 //     2. a file `tmdb.key` in the folder ABOVE the website root (not reachable over the web).
 // - Only fixed TMDB lookups are possible: no arbitrary URLs are proxied.
-// - TMDB_BASE and TMDB_IMG environment variables exist only for local testing against a fake TMDB.
+// - TMDB_BASE, TMDB_IMG and WIKIDATA_BASE environment variables exist only for local testing against fakes.
 // - Requests must come from this site, there is a per-IP rate limit, and answers are cached.
 // - Put the whole /stream/ folder behind a password in Plesk (Password-Protected Directories)
 //   so only you can use the page and these scripts.

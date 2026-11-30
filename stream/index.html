@@ -321,7 +321,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   const SERVICES = [
     // `login` is the service's own sign-in page where known; otherwise its home page, which has a sign-in button.
     { id: "netflix",  name: "Netflix",       c: "#b20710", home: "https://www.netflix.com/browse", login: "https://www.netflix.com/login",    search: q => `https://www.netflix.com/search?q=${q}` },
-    { id: "disney",   name: "Disney+",       c: "#0e3a8a", home: "https://www.disneyplus.com/",    login: "https://www.disneyplus.com/login", search: q => `https://www.disneyplus.com/search?q=${q}` },
+    { id: "disney",   name: "Disney+",       c: "#0e3a8a", home: "https://www.disneyplus.com/",    login: "https://www.disneyplus.com/login" },
     { id: "prime",    name: "Prime Video",   c: "#0f79af", home: "https://www.primevideo.com/",    search: q => `https://www.primevideo.com/search?phrase=${q}` },
     { id: "videoland",name: "Videoland",     c: "#c4122f", home: "https://v2.videoland.com/",         search: q => `https://v2.videoland.com/zoeken?query=${q}` },
     { id: "hbo",      name: "HBO Max",       c: "#3b1a8f", home: "https://www.hbomax.com/",          search: q => `https://www.hbomax.com/search/result?q=${q}` },
@@ -578,10 +578,12 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     return b;
   }
 
-  function serviceChip(s, title) {
+  // Goes through api/go.php, which opens the film itself on the service when it knows the service's
+  // title id, and otherwise that service's search.
+  function serviceChip(s, r) {
     const look = LOOKS[s.id] || {};
-    const q = encodeURIComponent(title);
-    const a = el("a", { href: s.search ? s.search(q) : (s.searchPage || s.home), ...ext, ariaLabel: `Kijk ${title} op ${s.name}` }, [badge(s), s.name]);
+    const href = `api/go.php?svc=${s.id}&type=${r.type}&id=${r.id}&q=${encodeURIComponent(r.title)}`;
+    const a = el("a", { href, ...ext, ariaLabel: `Kijk ${r.title} op ${s.name}` }, [badge(s), s.name]);
     a.style.setProperty("--bg", look.bg || s.c); a.style.setProperty("--fg", look.fg || "#fff");
     return a;
   }
@@ -600,7 +602,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       el("button", { type: "button", className: "open", onclick() { openTitle(r); } }, [el("h3", { textContent: r.title })]),
       el("span", { className: "meta", textContent: [r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ") }),
     ]);
-    if (on && on.length) body.append(el("div", { className: "on" }, on.map(s => serviceChip(s, r.title))));
+    if (on && on.length) body.append(el("div", { className: "on" }, on.map(s => serviceChip(s, r))));
     else if (on) {
       const other = (r.stream || []).slice(0, 3).join(", ");
       body.append(el("p", { className: "elsewhere", textContent: other ? `Niet bij jouw diensten. Wel op: ${other}` : "Nu op geen enkele abonnementsdienst in Nederland." }));
@@ -754,7 +756,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     const mine = onMine(t.stream);
     const info = el("div", { className: "info" }, [el("h3", { textContent: t.title }), el("span", { className: "meta", textContent: meta })]);
     info.append(el("h4", { textContent: "Op jouw diensten" }), mine.length
-      ? el("div", { className: "on" }, mine.map(s => serviceChip(s, t.title)))
+      ? el("div", { className: "on" }, mine.map(s => serviceChip(s, t)))
       : el("p", { className: "other", textContent: "Staat nu niet bij jouw diensten." }));
     const elsewhere = [
       ["Abonnement", t.stream.filter(n => !isMine(n))], ["Gratis", t.free], ["Huren", t.rent], ["Kopen", t.buy],

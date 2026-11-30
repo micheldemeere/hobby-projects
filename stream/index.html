@@ -160,6 +160,8 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .tdlg .on a { font: 600 14px/1 var(--body); text-decoration: none; border-radius: 6px; padding: 11px 14px; background: var(--bg); color: var(--fg); }
 .tdlg .other { font-size: 14px; color: var(--muted); }
 .tdlg .other b { color: var(--ink); font-weight: 500; }
+.tdlg .other a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.tdlg .other a:hover { color: var(--accent); }
 .tdlg .row { display: flex; flex-wrap: wrap; gap: 8px; }
 .tdlg .row a, .tdlg .row button { text-decoration: none; }
 @media (max-width: 560px) {
@@ -515,10 +517,37 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   // Row of chips for services you don't subscribe to. Known services open the film through go.php,
   // others open TMDB's page with every way to watch it.
   const SERVICE_BY_PROVIDER = n => SERVICES.find(s => PROVIDER_MATCH[s.id]?.test(n));
+  // Websites of services Stream 1 doesn't list as yours (TMDB provider names), with a search link where known.
+  // Anything else opens JustWatch for the title, which links straight to every service.
+  const PROVIDER_SITES = [
+    [/amazon video/i, q => `https://www.primevideo.com/search?phrase=${q}`],
+    [/^apple tv$/i, q => `https://tv.apple.com/nl/search?term=${q}`],
+    [/google play/i, q => `https://play.google.com/store/search?q=${q}&c=movies`],
+    [/youtube/i, q => `https://www.youtube.com/results?search_query=${q}`],
+    [/path[eé] thuis/i, () => "https://www.pathe-thuis.nl/"],
+    [/paramount/i, () => "https://www.paramountplus.com/"],
+    [/canal\+/i, () => "https://www.canalplus.nl/"],
+    [/rakuten/i, () => "https://www.rakuten.tv/nl"],
+    [/mubi/i, () => "https://mubi.com/nl"],
+    [/cinemember/i, () => "https://www.cinemember.nl/"],
+    [/^kijk/i, () => "https://www.kijk.nl/"],
+    [/viaplay/i, () => "https://viaplay.nl/"],
+    [/pluto/i, () => "https://pluto.tv/"],
+    [/film1/i, () => "https://www.film1.nl/"],
+  ];
+  // Link for watching title r on provider name n: Stream 1's own services go through go.php (straight to the
+  // film where possible), others to their website or search, and unknown ones to JustWatch.
+  function providerHref(n, r) {
+    const s = SERVICE_BY_PROVIDER(n);
+    if (s) return `api/go.php?svc=${s.id}&type=${r.type}&id=${r.id}&q=${encodeURIComponent(r.title)}`;
+    const q = encodeURIComponent(r.title);
+    const site = PROVIDER_SITES.find(([re]) => re.test(n));
+    return site ? site[1](q) : `https://www.justwatch.com/nl/zoeken?q=${q}`;
+  }
   function otherRow(r, names) {
     return el("div", { className: "on" }, names.slice(0, 2).map(n => {
       const s = SERVICE_BY_PROVIDER(n);
-      const href = s ? `api/go.php?svc=${s.id}&type=${r.type}&id=${r.id}&q=${encodeURIComponent(r.title)}` : (r.link || `https://www.themoviedb.org/${r.type}/${r.id}/watch?locale=NL`);
+      const href = providerHref(n, r);
       return el("a", { className: "other-svc", href, ...ext, ariaLabel: `Kijk ${r.title} op ${n}` },
         [s ? badge(s) : "", el("span", { className: "nm", textContent: n })]);
     }));
@@ -718,7 +747,8 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     ].filter(([, names]) => names.length);
     if (elsewhere.length) {
       info.append(el("h4", { textContent: "Ook te zien" }), ...elsewhere.map(([label, names]) =>
-        el("p", { className: "other" }, [el("b", { textContent: `${label}: ` }), names.slice(0, 6).join(", ")])));
+        el("p", { className: "other" }, [el("b", { textContent: `${label}: ` }),
+          ...names.slice(0, 6).flatMap((n, i) => [i ? ", " : "", el("a", { href: providerHref(n, t), ...ext, textContent: n })])])));
     }
     const row = el("div", { className: "row" });
     if (t.trailer) row.append(el("a", { className: "btn", href: `https://www.youtube.com/watch?v=${t.trailer}`, ...ext, textContent: "▶ Trailer" }));

@@ -128,6 +128,10 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .logins a { font: 500 13px/1 var(--mono); color: var(--accent); text-decoration: none; border: 1px solid var(--accent); border-radius: 4px; padding: 9px 10px; white-space: nowrap; }
 .logins a:hover { background: var(--accent); color: var(--accent-ink); }
 .logins .ok label { color: var(--muted); }
+.logins li.ask { background: color-mix(in srgb, var(--accent) 12%, transparent); font-weight: 500; }
+.ask-btns { display: flex; gap: 8px; }
+.ask-btns button { font: 500 13px/1 var(--mono); border-radius: 4px; padding: 9px 12px; cursor: pointer; border: 1px solid var(--accent); background: none; color: var(--accent); }
+.ask-btns .yes { background: var(--accent); color: var(--accent-ink); }
 
 footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
 @media (max-width: 560px) {
@@ -261,7 +265,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       const name = el("span", { className: "name" }, [look.label || x.name]);
       if (look.sub) name.append(el("small", { textContent: look.sub }));
       const svg = (window.STREAM_LOGOS || {})[x.id];
-      const a = el("a", { className: "tile", href: x.home, ...ext, ariaLabel: `Open ${x.name}` }, [name]);
+      const a = el("a", { className: "tile", href: x.home, ...ext, ariaLabel: `Open ${x.name}`, onclick() { watchReturn(x.id); } }, [name]);
       if (svg) {
         // Logos come from the vendored logos.js in this folder, not from user input.
         const logo = el("span", { className: look.wide ? "logo wide" : "logo", innerHTML: svg });
@@ -292,17 +296,47 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     document.getElementById("logins").replaceChildren(...s.map(x => {
       const on = loggedIn.includes(x.id);
       const bar = el("span", { className: "bar" }); bar.style.setProperty("--c", x.c);
-      const box = el("input", { type: "checkbox", checked: on, onchange(e) {
-        loggedIn = e.target.checked ? [...new Set([...loggedIn, x.id])] : loggedIn.filter(i => i !== x.id);
-        store("stream-loggedin", loggedIn); renderTiles();
-      } });
+      if (asking === x.id) {
+        return el("li", { className: "ask" }, [
+          bar,
+          el("span", { textContent: `Gelukt met inloggen bij ${x.name}?` }),
+          el("span", { className: "ask-btns" }, [
+            el("button", { type: "button", className: "yes", textContent: "Ja", onclick() { asking = null; setLogged(x.id, true); } }),
+            el("button", { type: "button", textContent: "Nog niet", onclick() { asking = null; renderLogins(); } }),
+          ]),
+        ]);
+      }
+      const box = el("input", { type: "checkbox", checked: on, onchange(e) { setLogged(x.id, e.target.checked); } });
       return el("li", { className: on ? "ok" : "" }, [
         bar,
         el("label", {}, [box, on ? `${x.name}: ingelogd` : x.name]),
-        el("a", { href: x.login || x.home, ...ext, textContent: "Inloggen →", ariaLabel: `Inloggen bij ${x.name}` }),
+        el("a", { href: x.login || x.home, ...ext, textContent: "Inloggen →", ariaLabel: `Inloggen bij ${x.name}`,
+          onclick() { watchReturn(x.id); } }),
       ]);
     }));
   }
+
+  function setLogged(id, on) {
+    loggedIn = on ? [...new Set([...loggedIn, id])] : loggedIn.filter(i => i !== id);
+    store("stream-loggedin", loggedIn); renderTiles();
+  }
+
+  // A page can't see whether you're signed in elsewhere (browsers block that on purpose),
+  // so when you come back from a service you haven't ticked off yet, ask once.
+  let pending = null, left = false, asking = null;
+  function watchReturn(id) { if (!loggedIn.includes(id)) { pending = id; left = false; } }
+  function onAway() { if (pending) left = true; }
+  function onBack() {
+    if (!pending || !left || document.visibilityState !== "visible") return;
+    asking = pending; pending = null; left = false;
+    const box = document.getElementById("login-box");
+    box.open = true; renderLogins();
+    const yes = box.querySelector(".ask .yes");
+    if (yes) { yes.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); yes.focus({ preventScroll: true }); }
+  }
+  window.addEventListener("blur", onAway);
+  window.addEventListener("focus", onBack);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" ? onAway() : onBack());
 
   function renderResults(raw) {
     const box = document.getElementById("results");

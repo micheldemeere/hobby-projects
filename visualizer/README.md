@@ -8,7 +8,8 @@ It listens through the microphone: the page asks for access as soon as it opens.
 
 - **Smooth morphing**: every few beats the picture starts melting into the next visualization, taking about four beats to do it, so it never stands still. Warp, line style, symmetry and colour all crossfade.
 - **Mood**: over the last ~8 seconds the page measures beats per second, loudness and bass/treble balance, and reads the music as *chill*, *groove* or *intense* (shown in the control bar). Each mood has its own set: chill gets slow liquid shapes, groove gets spirals and mandalas, intense gets the 3D worlds (Tube, Hyperspace, Cube Field, Grid World).
-- **Vocals**: when someone sings (pitched harmonics standing out in 250–3500 Hz), it switches to vocal shapes and adds a voice aura whose colour follows the pitch. The *vocals* tag shows when it's detected.
+- **Vocals** get their own layer of lines on top of the music, so both show at once: thin *voice strings* across the screen that vibrate with the band-passed voice (300–3000 Hz), and a *melody line* tracing the sung pitch over the last few seconds, coloured by pitch. While someone sings, the music dims a little so the voice stands out. Detection uses harmonic peakiness in 250–3500 Hz plus a harmonic-product pitch estimate above the kick drum; the *vocals* tag shows when it's sure.
+- **Screen-filling music**: a slow plasma colour field feeds the feedback loop so the music always fills the screen, pulsing with the bass.
 
 ## Effects
 

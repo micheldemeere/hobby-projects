@@ -122,11 +122,22 @@ function watch_names(array $prov): array {
     return array_values(array_unique(array_merge(provider_names($prov, 'flatrate'), provider_names($prov, 'free'), provider_names($prov, 'ads'))));
 }
 
-// Search TMDB and add where each film/series streams in the Netherlands (up to 20 results, providers fetched in parallel).
+// Search TMDB and add where each film/series streams in the Netherlands, most popular first.
+// Very short queries (1-2 letters) look at two result pages, so enough remain after filtering to your services.
 function search_with_providers(string $q): array {
-    $search = tmdb_get('/search/multi', ['query' => $q, 'language' => LANG, 'region' => COUNTRY, 'include_adult' => 'false']);
-    if ($search === null) fail(502, 'TMDB gaf geen antwoord. Probeer het later opnieuw.');
-    $items = array_values(array_filter($search['results'] ?? [], fn($r) => in_array($r['media_type'] ?? '', ['movie', 'tv'], true)));
+    $pages = mb_strlen($q) <= 2 ? 2 : 1;
+    $reqs = [];
+    for ($p = 1; $p <= $pages; $p++) $reqs[$p] = ['/search/multi', ['query' => $q, 'language' => LANG, 'region' => COUNTRY, 'include_adult' => 'false', 'page' => $p]];
+    $pagesOut = tmdb_many($reqs);
+    if (($pagesOut[1] ?? null) === null) fail(502, 'TMDB gaf geen antwoord. Probeer het later opnieuw.');
+    $items = [];
+    $seen = [];
+    foreach ($pagesOut as $page) foreach ($page['results'] ?? [] as $r) {
+        if (!in_array($r['media_type'] ?? '', ['movie', 'tv'], true) || isset($seen[$r['media_type'] . $r['id']])) continue;
+        $seen[$r['media_type'] . $r['id']] = true;
+        $items[] = $r;
+    }
+    usort($items, fn($a, $b) => ($b['popularity'] ?? 0) <=> ($a['popularity'] ?? 0));
     $reqs = [];
     foreach ($items as $i => $r) $reqs[$i] = ["/{$r['media_type']}/" . (int)$r['id'] . '/watch/providers', []];
     $provs = $reqs ? tmdb_many($reqs) : [];

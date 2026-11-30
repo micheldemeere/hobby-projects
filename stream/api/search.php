@@ -8,7 +8,7 @@ start_api();
 $q = trim((string)($_GET['q'] ?? ''));
 if ($q === '' || mb_strlen($q) > 100) fail(400, 'Geef een zoekterm van maximaal 100 tekens.');
 
-cached('search3|' . mb_strtolower($q), 3600, function () use ($q) {
+cached('search4|' . mb_strtolower($q), 3600, function () use ($q) {
     return ['results' => array_map(
         fn($x) => card($x['r'], $x['r']['media_type']) + ['stream' => $x['stream'], 'link' => $x['link']],
         search_with_providers($q)

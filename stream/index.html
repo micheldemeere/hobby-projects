@@ -269,11 +269,14 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       <div class="seg" role="group" aria-label="Sorteren">
         <button type="button" data-sort="popular" aria-pressed="true">Populair</button>
         <button type="button" data-sort="new" aria-pressed="false">Nieuw</button>
-        <button type="button" data-sort="kids" aria-pressed="false" title="Populaire nieuwe kindertitels (laatste 2 jaar)">Kids</button>
       </div>
       <div class="seg" role="group" aria-label="Soort">
         <button type="button" data-type="movie" aria-pressed="true">Films</button>
         <button type="button" data-type="tv" aria-pressed="false">Series</button>
+      </div>
+      <div class="seg" role="group" aria-label="Voor wie">
+        <button type="button" data-age="all" aria-pressed="true">Alles</button>
+        <button type="button" data-age="kids" aria-pressed="false" title="Alleen kinder- en familietitels; bij Populair van de laatste 2 jaar">Kids</button>
       </div>
       <select id="genre" aria-label="Genre"><option value="0">Alle genres</option></select>
     </div>
@@ -747,7 +750,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   qIn.addEventListener("blur", () => setTimeout(closeSugg, 120));
 
   // --- Discover: popular or new on your services
-  const disc = { sort: "popular", type: "movie", genre: "0", page: 1, pages: 1, seq: 0 };
+  const disc = { sort: "popular", age: "all", type: "movie", genre: "0", page: 1, pages: 1, seq: 0 };
   async function loadGenres() {
     const sel = document.getElementById("genre");
     const data = await api(`discover.php?genres=${disc.type}`);
@@ -763,18 +766,18 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     if (!ids.length) { status.textContent = "Kies eerst je diensten via Mijn diensten."; return; }
     const seq = ++disc.seq;
     status.textContent = "Laden…";
-    const data = await api(`discover.php?type=${disc.type}&sort=${disc.sort === "new" ? "new" : "popular"}&genre=${disc.genre}&page=${disc.page}&services=${ids.join(",")}${kids || disc.sort === "kids" ? "&kids=1" : ""}${disc.sort === "kids" ? "&recent=1" : ""}`);
+    const data = await api(`discover.php?type=${disc.type}&sort=${disc.sort}&genre=${disc.genre}&page=${disc.page}&services=${ids.join(",")}${kids || disc.age === "kids" ? "&kids=1" : ""}${disc.age === "kids" && disc.sort === "popular" ? "&recent=1" : ""}`);
     if (seq !== disc.seq) return;
     if (data.error) { status.textContent = data.error; return; }
     const missing = (data.missing || []).map(id => byId[id]?.name).filter(Boolean);
     status.textContent = (grid.children.length || (data.results || []).length ? "" : "Niets gevonden met deze filters. ")
       + (missing.length ? `TMDB kent ${missing.join(" en ")} niet als dienst in Nederland, dus die ${missing.length > 1 ? "staan" : "staat"} hier niet tussen.` : "");
-    grid.append(...(data.results || []).map(r => ({ r, on: onActive(r.stream) })).filter(c => c.on.length && kidsOk(c.r) && (disc.sort !== "kids" || isKidsTitle(c.r))).map(c => makeCard(c.r, c.on)));
+    grid.append(...(data.results || []).map(r => ({ r, on: onActive(r.stream) })).filter(c => c.on.length && kidsOk(c.r) && (disc.age !== "kids" || isKidsTitle(c.r))).map(c => makeCard(c.r, c.on)));
     disc.pages = data.pages || 1;
     btn.hidden = disc.page >= disc.pages;
   }
   document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", async () => {
-    const key = b.dataset.sort ? "sort" : "type";
+    const key = ["sort", "age", "type"].find(k => b.dataset[k]);
     if (disc[key] === b.dataset[key]) return;
     disc[key] = b.dataset[key];
     b.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));

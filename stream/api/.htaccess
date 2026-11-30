@@ -1,0 +1,4 @@
+# The shared helper is only meant to be loaded by the other scripts.
+<Files "_tmdb.php">
+  Require all denied
+</Files>

@@ -75,6 +75,37 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .hit .on a:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
 .hit .elsewhere { font-size: 12px; color: var(--muted); margin: 0; }
 .hit .acts { display: flex; justify-content: space-between; gap: 8px; font: 500 12px/1 var(--mono); }
+.hit .open { display: block; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; color: inherit; width: 100%; }
+.hit .open:hover h3 { text-decoration: underline; text-underline-offset: 3px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.seg button { border: 0; background: none; padding: 9px 14px; cursor: pointer; font: 500 14px/1 var(--body); color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.filters select { padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); }
+.more { justify-self: center; }
+.tdlg { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
+.tdlg .hero { position: relative; aspect-ratio: 16 / 7; background: var(--line) center / cover no-repeat; }
+.tdlg .close { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; border-radius: 50%; border: 0; cursor: pointer;
+  background: rgba(0,0,0,.6); color: #fff; font-size: 18px; }
+.tdlg .inner { display: grid; grid-template-columns: 150px 1fr; gap: 20px; padding: 20px; }
+.tdlg .inner > img, .tdlg .inner > .noposter { width: 100%; border-radius: 8px; margin-top: -70px; position: relative; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.tdlg .info { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.tdlg h3 { margin: 0; font: 34px/1 var(--display); letter-spacing: .03em; overflow-wrap: anywhere; }
+.tdlg .meta { font: 13px/1.5 var(--mono); color: var(--muted); }
+.tdlg p { margin: 0; }
+.tdlg h4 { margin: 4px 0 0; font: 500 12px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.tdlg .on { display: flex; flex-wrap: wrap; gap: 8px; }
+.tdlg .on a { font: 600 14px/1 var(--body); text-decoration: none; border-radius: 6px; padding: 11px 14px; background: var(--bg); color: var(--fg); }
+.tdlg .other { font-size: 14px; color: var(--muted); }
+.tdlg .other b { color: var(--ink); font-weight: 500; }
+.tdlg .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.tdlg .row a, .tdlg .row button { text-decoration: none; }
+@media (max-width: 560px) {
+  .tdlg .inner { grid-template-columns: 90px 1fr; gap: 14px; padding: 14px; }
+  .tdlg .inner > img, .tdlg .inner > .noposter { margin-top: -40px; }
+  .tdlg h3 { font-size: 26px; }
+  .tdlg .about { grid-column: 1 / -1; }
+}
 .hit .acts a, .hit .acts button { color: var(--accent); background: none; border: 0; padding: 4px 0; cursor: pointer; text-decoration: none; font: inherit; }
 
 section { display: grid; gap: 14px; }
@@ -184,6 +215,24 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     <div class="results" id="results"></div>
   </section>
 
+  <section aria-labelledby="disc-title">
+    <h2 id="disc-title">Ontdekken op jouw diensten</h2>
+    <div class="filters">
+      <div class="seg" role="group" aria-label="Sorteren">
+        <button type="button" data-sort="popular" aria-pressed="true">Populair</button>
+        <button type="button" data-sort="new" aria-pressed="false">Nieuw</button>
+      </div>
+      <div class="seg" role="group" aria-label="Soort">
+        <button type="button" data-type="movie" aria-pressed="true">Films</button>
+        <button type="button" data-type="tv" aria-pressed="false">Series</button>
+      </div>
+      <select id="genre" aria-label="Genre"><option value="0">Alle genres</option></select>
+    </div>
+    <p class="status" id="disc-status" aria-live="polite"></p>
+    <ul class="hits" id="disc"></ul>
+    <button class="btn more" id="more" type="button" hidden>Meer laden</button>
+  </section>
+
   <section aria-labelledby="svc-title">
     <h2 id="svc-title">Mijn diensten</h2>
     <div class="tiles" id="tiles"></div>
@@ -214,6 +263,10 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
 
   <footer>Startscherm dat doorlinkt naar je eigen abonnementen; niet verbonden aan een van de diensten. Titels en "waar te kijken" komen van TMDB; dit product gebruikt de TMDB API maar is niet goedgekeurd of gecertificeerd door TMDB. <span id="year"></span> · Michel de Meere</footer>
 </main>
+
+<dialog id="tdlg" class="tdlg" aria-label="Titel">
+  <div id="tbody"></div>
+</dialog>
 
 <dialog id="dlg" aria-labelledby="dlg-title">
   <form method="dialog" class="dlg">
@@ -403,16 +456,60 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     mine = [...dlg.querySelectorAll("input:checked")].map(i => i.value);
     store("stream-mine", mine);
     renderTiles(); renderResults(document.getElementById("q").value.trim()); renderList();
+    if (typeof loadDiscover === "function") loadDiscover();
   });
   document.getElementById("edit").addEventListener("click", openPicker);
 
-  // Title search through the site's own api/search.php (TMDB key stays on the server).
+  // Everything below talks to the site's own api/*.php scripts (TMDB key stays on the server).
   // TMDB provider names are matched to your services by name.
   const PROVIDER_MATCH = {
     netflix: /netflix/i, disney: /disney/i, prime: /amazon prime|prime video/i, videoland: /videoland/i,
     hbo: /hbo|^max$/i, sky: /skyshowtime/i, npo: /npo/i, apple: /apple tv/i, crunchy: /crunchyroll/i,
     goanime: /goanime/i, pathe: /path[eé]/i, youtube: /youtube premium/i,
   };
+  const onMine = names => myServices().filter(s => (names || []).some(n => PROVIDER_MATCH[s.id]?.test(n)));
+  const isMine = name => myServices().some(s => PROVIDER_MATCH[s.id]?.test(name));
+
+  async function api(path) {
+    try {
+      const res = await fetch(`api/${path}`, { headers: { Accept: "application/json" } });
+      const data = await res.json().catch(() => ({ error: "Onverwacht antwoord van de server." }));
+      if (!res.ok && !data.error) data.error = `Mislukt (${res.status}).`;
+      return data;
+    } catch { return { error: "De server is niet bereikbaar." }; }
+  }
+
+  function serviceChip(s, title) {
+    const look = LOOKS[s.id] || {};
+    const q = encodeURIComponent(title);
+    const a = el("a", { href: s.search ? s.search(q) : (s.searchPage || s.home), ...ext, textContent: s.name, ariaLabel: `Kijk ${title} op ${s.name}` });
+    a.style.setProperty("--bg", look.bg || s.c); a.style.setProperty("--fg", look.fg || "#fff");
+    return a;
+  }
+  function addToList(title, svc, btn) {
+    list.unshift({ title, svc: svc || "" }); store("stream-list", list); renderList();
+    if (btn) { btn.textContent = "✓ Op je lijst"; btn.disabled = true; }
+  }
+
+  // One poster card, used by search and discover. `on` = your services that have it (only known in search).
+  function makeCard(r, on) {
+    const pic = r.poster
+      ? el("img", { className: "poster", src: r.poster, alt: "", loading: "lazy" })
+      : el("div", { className: "noposter", textContent: r.title });
+    const open = el("button", { type: "button", className: "open", ariaLabel: `Meer over ${r.title}`, onclick() { openTitle(r); } }, [pic]);
+    const body = el("div", { className: "body" }, [
+      el("button", { type: "button", className: "open", onclick() { openTitle(r); } }, [el("h3", { textContent: r.title })]),
+      el("span", { className: "meta", textContent: [r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ") }),
+    ]);
+    if (on && on.length) body.append(el("div", { className: "on" }, on.map(s => serviceChip(s, r.title))));
+    else if (on) {
+      const other = (r.stream || []).slice(0, 3).join(", ");
+      body.append(el("p", { className: "elsewhere", textContent: other ? `Niet bij jouw diensten. Wel op: ${other}` : "Nu op geen enkele abonnementsdienst in Nederland." }));
+    }
+    return el("li", { className: on && !on.length ? "hit off" : "hit" }, [open, body]);
+  }
+
+  // --- Search
   let searchSeq = 0;
   async function searchTitles(raw) {
     const status = document.getElementById("hits-status"), hits = document.getElementById("hits");
@@ -420,61 +517,97 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     hits.replaceChildren();
     if (!raw) { status.textContent = ""; return; }
     status.textContent = "Zoeken…";
-    let data;
-    try {
-      const res = await fetch(`api/search.php?q=${encodeURIComponent(raw)}`, { headers: { Accept: "application/json" } });
-      data = await res.json().catch(() => ({ error: "Onverwacht antwoord van de server." }));
-      if (!res.ok && !data.error) data.error = `Zoeken mislukt (${res.status}).`;
-    } catch { data = { error: "Zoeken is niet bereikbaar. Gebruik de knoppen hieronder." }; }
+    const data = await api(`search.php?q=${encodeURIComponent(raw)}`);
     if (seq !== searchSeq) return;   // a newer search started meanwhile
-    if (data.error) { status.textContent = data.error; return; }
-
-    const mineNow = myServices();
-    const cards = (data.results || []).map(r => {
-      const on = mineNow.filter(s => (r.stream || []).some(n => PROVIDER_MATCH[s.id]?.test(n)));
-      return { r, on };
-    }).sort((a, b) => (b.on.length > 0) - (a.on.length > 0));
+    if (data.error) { status.textContent = `${data.error} Gebruik de knoppen hieronder.`; return; }
+    const cards = (data.results || []).map(r => ({ r, on: onMine(r.stream) })).sort((a, b) => (b.on.length > 0) - (a.on.length > 0));
     const count = cards.filter(c => c.on.length).length;
-    status.textContent = cards.length
-      ? `${cards.length} titels gevonden, ${count} op jouw diensten.`
-      : `Niets gevonden voor “${raw}”.`;
-
-    hits.replaceChildren(...cards.map(({ r, on }) => {
-      const q = encodeURIComponent(r.title);
-      const pic = r.poster
-        ? el("img", { className: "poster", src: r.poster, alt: "", loading: "lazy" })
-        : el("div", { className: "noposter", textContent: r.title });
-      const body = el("div", { className: "body" }, [
-        el("h3", { textContent: r.title }),
-        el("span", { className: "meta", textContent: [r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ") }),
-      ]);
-      if (on.length) {
-        body.append(el("div", { className: "on" }, on.map(s => {
-          const look = LOOKS[s.id] || {};
-          const a = el("a", { href: s.search ? s.search(q) : (s.searchPage || s.home), ...ext, textContent: s.name, ariaLabel: `Kijk ${r.title} op ${s.name}` });
-          a.style.setProperty("--bg", look.bg || s.c); a.style.setProperty("--fg", look.fg || "#fff");
-          return a;
-        })));
-      } else {
-        const other = (r.stream || []).slice(0, 3).join(", ");
-        body.append(el("p", { className: "elsewhere", textContent: other ? `Niet bij jouw diensten. Wel op: ${other}` : "Nu op geen enkele abonnementsdienst in Nederland." }));
-      }
-      body.append(el("div", { className: "acts" }, [
-        el("button", { type: "button", textContent: "+ Kijklijst", onclick(e) {
-          list.unshift({ title: r.title, svc: on[0]?.id || "" }); store("stream-list", list); renderList();
-          e.currentTarget.textContent = "✓ Op je lijst"; e.currentTarget.disabled = true;
-        } }),
-        r.link ? el("a", { href: r.link, ...ext, textContent: "Info" }) : "",
-      ]));
-      return el("li", { className: on.length ? "hit" : "hit off" }, [pic, body]);
-    }));
+    status.textContent = cards.length ? `${cards.length} titels gevonden, ${count} op jouw diensten.` : `Niets gevonden voor “${raw}”.`;
+    hits.replaceChildren(...cards.map(({ r, on }) => makeCard(r, on)));
   }
-
   document.getElementById("search").addEventListener("submit", e => {
     e.preventDefault();
     const raw = document.getElementById("q").value.trim();
     renderResults(raw); searchTitles(raw);
   });
+
+  // --- Discover: popular or new on your services
+  const disc = { sort: "popular", type: "movie", genre: "0", page: 1, pages: 1, seq: 0 };
+  async function loadGenres() {
+    const sel = document.getElementById("genre");
+    const data = await api(`discover.php?genres=${disc.type}`);
+    sel.replaceChildren(el("option", { value: "0", textContent: "Alle genres" }),
+      ...(data.genres || []).map(g => el("option", { value: String(g.id), textContent: g.name })));
+    sel.value = "0"; disc.genre = "0";
+  }
+  async function loadDiscover(more = false) {
+    const status = document.getElementById("disc-status"), grid = document.getElementById("disc"), btn = document.getElementById("more");
+    const ids = myServices().map(s => s.id);
+    if (!more) { disc.page = 1; grid.replaceChildren(); }
+    btn.hidden = true;
+    if (!ids.length) { status.textContent = "Kies eerst je diensten via Mijn diensten."; return; }
+    const seq = ++disc.seq;
+    status.textContent = "Laden…";
+    const data = await api(`discover.php?type=${disc.type}&sort=${disc.sort}&genre=${disc.genre}&page=${disc.page}&services=${ids.join(",")}`);
+    if (seq !== disc.seq) return;
+    if (data.error) { status.textContent = data.error; return; }
+    status.textContent = grid.children.length || (data.results || []).length ? "" : "Niets gevonden met deze filters.";
+    grid.append(...(data.results || []).map(r => makeCard(r)));
+    disc.pages = data.pages || 1;
+    btn.hidden = disc.page >= disc.pages;
+  }
+  document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", async () => {
+    const key = b.dataset.sort ? "sort" : "type";
+    if (disc[key] === b.dataset[key]) return;
+    disc[key] = b.dataset[key];
+    b.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    if (key === "type") await loadGenres();
+    loadDiscover();
+  }));
+  document.getElementById("genre").addEventListener("change", e => { disc.genre = e.target.value; loadDiscover(); });
+  document.getElementById("more").addEventListener("click", () => { disc.page++; loadDiscover(true); });
+
+  // --- Title view
+  const tdlg = document.getElementById("tdlg"), tbody = document.getElementById("tbody");
+  tdlg.addEventListener("click", e => { if (e.target === tdlg) tdlg.close(); });   // click on the backdrop closes
+  async function openTitle(r) {
+    const closeBtn = () => el("button", { type: "button", className: "close", ariaLabel: "Sluiten", textContent: "✕", onclick() { tdlg.close(); } });
+    tbody.replaceChildren(el("div", { className: "hero" }, [closeBtn()]), el("div", { className: "inner" }, [el("p", { className: "meta", textContent: "Laden…" })]));
+    if (!tdlg.open) tdlg.showModal();
+    const t = await api(`title.php?type=${r.type}&id=${r.id}`);
+    if (t.error) { tbody.querySelector(".inner").replaceChildren(el("p", { textContent: t.error })); return; }
+
+    const hero = el("div", { className: "hero" }, [closeBtn()]);
+    if (t.backdrop) hero.style.backgroundImage = `url("${t.backdrop}")`;
+    const pic = t.poster ? el("img", { src: t.poster, alt: "" }) : el("div", { className: "noposter", textContent: t.title });
+    const meta = [t.type === "tv" ? "Serie" : "Film", t.year, t.genres.slice(0, 3).join(", "),
+      t.type === "tv" ? (t.seasons ? `${t.seasons} seizoen${t.seasons > 1 ? "en" : ""}` : "") : (t.runtime ? `${Math.floor(t.runtime / 60)}u ${t.runtime % 60}m` : ""),
+      t.rating ? `★ ${t.rating}` : ""].filter(Boolean).join(" · ");
+    const mine = onMine(t.stream);
+    const info = el("div", { className: "info" }, [el("h3", { textContent: t.title }), el("span", { className: "meta", textContent: meta })]);
+    info.append(el("h4", { textContent: "Op jouw diensten" }), mine.length
+      ? el("div", { className: "on" }, mine.map(s => serviceChip(s, t.title)))
+      : el("p", { className: "other", textContent: "Staat nu niet bij jouw diensten." }));
+    const elsewhere = [
+      ["Abonnement", t.stream.filter(n => !isMine(n))], ["Gratis", t.free], ["Huren", t.rent], ["Kopen", t.buy],
+    ].filter(([, names]) => names.length);
+    if (elsewhere.length) {
+      info.append(el("h4", { textContent: "Ook te zien" }), ...elsewhere.map(([label, names]) =>
+        el("p", { className: "other" }, [el("b", { textContent: `${label}: ` }), names.slice(0, 6).join(", ")])));
+    }
+    const row = el("div", { className: "row" }, [
+      el("button", { type: "button", className: "btn primary", textContent: "+ Kijklijst", onclick(e) { addToList(t.title, mine[0]?.id, e.currentTarget); } }),
+    ]);
+    if (t.trailer) row.append(el("a", { className: "btn", href: `https://www.youtube.com/watch?v=${t.trailer}`, ...ext, textContent: "▶ Trailer" }));
+    if (t.link) row.append(el("a", { className: "btn", href: t.link, ...ext, textContent: "Meer info" }));
+    info.append(row);
+    const about = el("p", { className: "about", textContent: t.overview || "Geen samenvatting beschikbaar." });
+    tbody.replaceChildren(hero, el("div", { className: "inner" }, [pic, info, about]));
+    tbody.querySelector(".about").style.gridColumn = "1 / -1";
+  }
+
+  loadGenres().then(() => loadDiscover());
+
   document.getElementById("add").addEventListener("submit", e => {
     e.preventDefault();
     const t = document.getElementById("add-title");

@@ -428,6 +428,21 @@ async function resolveMicChoice() {
   } catch (_) {}
 }
 
+/* On a Mac, Continuity can make a nearby iPhone the system's default input.
+   On "Automatic" we skip phone microphones when the computer has its own. */
+const PHONE_MIC = /iphone|ipad|continuity/i;
+const BUILTIN_MIC = /macbook|imac|built-?in|ingebouwd|interne?|internal/i;
+let autoName = "";            // the microphone "Automatic" ended up using
+async function automaticMic() {
+  try {
+    const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "audioinput");
+    const def = all.find(d => d.deviceId === "default");
+    const real = all.filter(d => d.deviceId !== "default" && d.deviceId !== "communications");
+    if (!def || !def.label || !PHONE_MIC.test(def.label)) return null;
+    return real.find(d => BUILTIN_MIC.test(d.label) && !PHONE_MIC.test(d.label)) || null;
+  } catch (_) { return null; }
+}
+
 async function listDevices() {
   const sel = $("devSel");
   try {
@@ -435,8 +450,8 @@ async function listDevices() {
     // Chrome adds "default" and "communications" entries that mirror a real device.
     const sysDefault = all.find(d => d.deviceId === "default");
     const real = all.filter(d => d.deviceId !== "default" && d.deviceId !== "communications");
-    const defName = sysDefault && sysDefault.label ? sysDefault.label.replace(/^Default\s*-\s*/i, "") : "";
-    const opts = [["", defName ? `System default (${defName})` : "System default"]]
+    const defName = autoName || (sysDefault && sysDefault.label ? sysDefault.label.replace(/^Default\s*-\s*/i, "") : "");
+    const opts = [["", defName ? `Automatic (${defName})` : "Automatic"]]
       .concat(real.map((d, i) => [d.deviceId, d.label || `Microphone ${i + 1}`]));
     sel.replaceChildren(...opts.map(([id, label]) => {
       const o = document.createElement("option");
@@ -450,7 +465,7 @@ async function listDevices() {
 
 /* Start the microphone. Without an argument it uses the remembered choice
    (or the system default); with one ("" or a deviceId) it switches to it. */
-async function startMic(choice) {
+async function startMic(choice, retried = false) {
   if (typeof choice === "string") {
     const opt = [...$("devSel").options].find(o => o.value === choice);
     saveMicChoice(choice, choice && opt ? opt.textContent : "");
@@ -459,10 +474,19 @@ async function startMic(choice) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.isSecureContext) { fail(explain(null, "microphone access"), "Mic unavailable"); return; }
   const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
   await resolveMicChoice();
+  let autoDev = null;
   if (micChoice) audio.deviceId = { exact: micChoice };
+  else if ((autoDev = await automaticMic())) audio.deviceId = { exact: autoDev.deviceId };
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio });
     const label = stream.getAudioTracks()[0]?.label || "";
+    // First visit: names are hidden until access is granted, so we only now see
+    // that the default was a phone. Switch once to the built-in microphone.
+    if (!micChoice && !autoDev && !retried && PHONE_MIC.test(label) && await automaticMic()) {
+      stream.getTracks().forEach(tr => tr.stop());
+      return startMic(undefined, true);
+    }
+    autoName = !micChoice ? label.replace(/^Default\s*-\s*/i, "") : "";
     useStream(stream, "mic", label ? `Listening: ${label.replace(/^Default\s*-\s*/i, "")}` : "Listening");
     listDevices();
   } catch (e) {

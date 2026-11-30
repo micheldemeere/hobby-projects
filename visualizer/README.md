@@ -21,7 +21,7 @@ It listens through the microphone: the page asks for access as soon as it opens.
 
 - **Click** anywhere on the picture: next visualization
 - `Space` / `→` next, `B` / `←` previous, `A` auto-cycle, `C` calm mode, `F` fullscreen, `H` hide controls
-- **Microphone menu** (first item in the bar): starts on *System default* and follows it when you plug in a headset. Pick another microphone, or a loopback device such as BlackHole or VB-Cable to visualize your computer's own sound. The choice is remembered in this browser.
+- **Microphone menu** (first item in the bar): starts on *Automatic*, which follows the system default (for example when you plug in a headset) but skips an iPhone that macOS Continuity made the default when the Mac has its own microphone. Pick another microphone, or a loopback device such as BlackHole or VB-Cable to visualize your computer's own sound. The choice is remembered in this browser.
 
 ## Run locally
 

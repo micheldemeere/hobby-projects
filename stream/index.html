@@ -105,7 +105,6 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
   border: 1px solid var(--line); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
 .more-svc .pop-in .lbl { font: 500 11px/1.2 var(--mono); color: var(--muted); }
 .more-svc .pop-in a { justify-self: start; max-width: 100%; }
-.more-svc .pop-in .other { font-size: 12px; color: var(--muted); line-height: 1.35; }
 .more-svc.is-open .pop { display: block; }
 @media (hover: hover) { .more-svc:hover .pop, .more-svc:focus-within .pop { display: block; } }
 .badge { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 5px; overflow: hidden;
@@ -606,20 +605,17 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     a.style.setProperty("--bg", look.bg || s.c); a.style.setProperty("--fg", look.fg || "#fff");
     return a;
   }
-  // Bottom row of a card: the first matching service, then "+N" with the others in a small popup
-  // (hover on a computer, tap on a phone). Your own services there open the film; others are listed greyed out.
+  // Bottom row of a card: the first matching service, then "+N" with your other services that have it,
+  // in a small popup (hover on a computer, tap on a phone). Services you don't subscribe to aren't counted.
   function serviceRow(r, on) {
     const first = on[0];
     const mineRest = onMine(r.stream).filter(s => s !== first);
-    const others = (r.stream || []).filter(n => !isMine(n));
     const row = el("div", { className: "on" }, [serviceChip(first, r)]);
-    const extra = mineRest.length + others.length;
+    const extra = mineRest.length;
     if (!extra) return row;
     const popId = `pop-${r.type}-${r.id}-${Math.random().toString(36).slice(2, 7)}`;
     const inner = el("div", { className: "pop-in" });
-    if (mineRest.length) inner.append(el("span", { className: "lbl", textContent: "Ook op jouw diensten" }), ...mineRest.map(s => serviceChip(s, r)));
-    if (others.length) inner.append(el("span", { className: "lbl", textContent: "Ook op (geen abonnement)" }),
-      el("span", { className: "other", textContent: others.slice(0, 6).join(", ") + (others.length > 6 ? ` en ${others.length - 6} meer` : "") }));
+    inner.append(el("span", { className: "lbl", textContent: "Ook op jouw diensten" }), ...mineRest.map(s => serviceChip(s, r)));
     const wrap = el("div", { className: "more-svc" });
     const btn = el("button", { type: "button", textContent: `+${extra}`, ariaLabel: `Nog ${extra} ${extra === 1 ? "dienst" : "diensten"}`,
       onclick(e) {

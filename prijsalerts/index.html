@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Prijsalerts</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Al je Tweakers-prijsalerts op één plek, met per product de laagste aanbieder.">
+<meta name="theme-color" content="#0d0c0b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unica+One&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a summary on top, then one card per alert: product, cheapest shops, price against your target, and its history. */
+:root {
+  --bg: #f5f3ef; --surface: #ffffff; --ink: #1a1714; --muted: #625b52; --line: #e1dcd3;
+  --accent: #c2410c; --accent-ink: #ffffff; --good: #0f7a4c; --good-bg: #e3f4ea; --danger: #b42318;
+  --display: "Unica One", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d0c0b; --surface: #181614; --ink: #f1ede7; --muted: #a39b90; --line: #2d2925;
+    --accent: #ff8a4c; --accent-ink: #0d0c0b; --good: #4ade94; --good-bg: #10291c; --danger: #ff7a6b; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d0c0b; --surface: #181614; --ink: #f1ede7; --muted: #a39b90; --line: #2d2925;
+  --accent: #ff8a4c; --accent-ink: #0d0c0b; --good: #4ade94; --good-bg: #10291c; --danger: #ff7a6b; color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--bg); }
+body {
+  margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: max(28px, env(safe-area-inset-top, 0px)) max(40px, env(safe-area-inset-bottom, 0px));
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+a { color: inherit; }
+.wrap { max-width: 60rem; margin: 0 auto; display: grid; gap: 28px; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+.back { font: 500 13px/1 var(--mono); color: var(--muted); text-decoration: none; }
+.back:hover { color: var(--accent); }
+header { display: grid; gap: 14px; }
+h1 { margin: 0; font: clamp(40px, 9vw, 68px)/.95 var(--display); letter-spacing: .03em; }
+.summary { margin: 0; color: var(--muted); }
+.summary strong { color: var(--ink); font-weight: 600; }
+.summary .deal { color: var(--good); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 9px 14px; cursor: pointer; font: 500 14px/1.1 var(--body); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.small { padding: 6px 10px; font-size: 13px; }
+.btn.link { border-color: transparent; background: none; color: var(--muted); padding-inline: 6px; }
+.btn.link:hover { color: var(--accent); }
+.btn.danger:hover { color: var(--danger); border-color: var(--danger); }
+.btn[disabled] { opacity: .5; cursor: default; }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: grid; gap: 14px; }
+.panel h2 { margin: 0; font: 600 18px/1.3 var(--body); }
+.panel p { margin: 0; color: var(--muted); font-size: 15px; }
+.panel textarea { width: 100%; min-height: 110px; resize: vertical; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; font: 14px/1.5 var(--mono); }
+.panel .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.panel label.inline { display: inline-flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); }
+.money { width: 8.5rem; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; font: 14px/1.2 var(--mono); }
+.note { font-size: 14px; color: var(--muted); }
+.note.err { color: var(--danger); }
+.note.ok { color: var(--good); }
+details.help { border-top: 1px solid var(--line); padding-top: 12px; }
+details.help summary { cursor: pointer; font-weight: 500; font-size: 15px; }
+details.help ol { margin: 10px 0 0; padding-left: 1.3em; color: var(--muted); font-size: 15px; display: grid; gap: 6px; }
+.bm { display: inline-block; border: 1px dashed var(--accent); color: var(--accent); border-radius: 6px; padding: 6px 12px; font: 600 14px/1.2 var(--body); text-decoration: none; cursor: grab; }
+
+.import-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 50vh; overflow: auto; }
+.import-list label { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 8px; border-radius: 6px; cursor: pointer; }
+.import-list label:hover { background: var(--bg); }
+.import-list .nm { min-width: 0; overflow-wrap: anywhere; }
+.import-list .nm small { display: block; color: var(--muted); font: 12px/1.4 var(--mono); }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
+.toolbar label { display: inline-flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); }
+.toolbar select { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; font-size: 14px; }
+.chipbtn { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 7px 13px; font: 600 13px/1 var(--body); color: var(--muted); cursor: pointer; }
+.chipbtn[aria-pressed="true"] { background: var(--good); border-color: var(--good); color: var(--surface); }
+
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 14px;
+  grid-template-columns: 76px minmax(0, 1fr) auto; grid-template-areas: "img main price" "img chart chart" "img foot foot"; }
+.card.is-deal { border-color: color-mix(in srgb, var(--good) 55%, var(--line)); box-shadow: inset 4px 0 0 var(--good); }
+.thumb { grid-area: img; width: 76px; height: 76px; border-radius: 6px; background: #fff; border: 1px solid var(--line); object-fit: contain; padding: 4px; }
+.thumb.empty { display: grid; place-items: center; color: #b7aea2; font: 28px/1 var(--display); }
+.main { grid-area: main; min-width: 0; display: grid; gap: 8px; align-content: start; }
+.main h3 { margin: 0; font: 600 16px/1.35 var(--body); overflow-wrap: anywhere; }
+.main h3 a { text-decoration: none; }
+.main h3 a:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.shops { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 14px; }
+.shops li { display: flex; gap: 10px; align-items: baseline; }
+.shops .rank { font: 500 11px/1 var(--mono); color: var(--muted); width: 1.1em; }
+.shops .shop { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shops .shop a { text-decoration: none; }
+.shops .shop a:hover { text-decoration: underline; text-underline-offset: 3px; color: var(--accent); }
+.shops .p { margin-left: auto; padding-left: 8px; color: var(--muted); }
+.shops li:first-child .shop { font-weight: 600; }
+.shops .more { color: var(--muted); font-size: 13px; }
+
+.price { grid-area: price; text-align: right; display: grid; gap: 4px; justify-items: end; align-content: start; }
+.price .low { font: 500 28px/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em; white-space: nowrap; }
+.price .at { font-size: 13px; color: var(--muted); max-width: 14rem; }
+.status { font: 600 12px/1.2 var(--body); padding: 5px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; background: none; }
+.status.deal { background: var(--good-bg); border-color: transparent; color: var(--good); }
+button.status { cursor: pointer; }
+button.status:hover { border-color: var(--accent); color: var(--accent); }
+.change { font: 12px/1.2 var(--mono); color: var(--muted); }
+.change.down { color: var(--good); }
+.change.up { color: var(--danger); }
+
+.chart { grid-area: chart; display: grid; gap: 4px; }
+.chart svg { width: 100%; height: 54px; display: block; overflow: visible; }
+.chart .line { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.chart .area { fill: color-mix(in srgb, var(--accent) 12%, transparent); }
+.chart .tgt { stroke: var(--good); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.chart .legend { display: flex; justify-content: space-between; gap: 10px; font: 11px/1.3 var(--mono); color: var(--muted); }
+.chart .legend .t { color: var(--good); }
+
+.foot { grid-area: foot; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 13px; color: var(--muted); }
+.foot .when { margin-right: auto; font-family: var(--mono); font-size: 12px; }
+.foot form { display: inline-flex; gap: 6px; align-items: center; }
+.err-box { margin: 0; font-size: 14px; color: var(--danger); }
+.busy::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 6px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.skel { background: linear-gradient(90deg, var(--line), color-mix(in srgb, var(--line) 40%, transparent), var(--line)); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 4px; color: transparent !important; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+.empty-state { text-align: center; padding: 40px 16px; color: var(--muted); display: grid; gap: 12px; justify-items: center; }
+.empty-state strong { color: var(--ink); font-size: 18px; }
+.toast { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 8px; font-size: 14px; max-width: calc(100vw - 32px); box-shadow: 0 8px 24px rgba(0,0,0,.25); z-index: 30; }
+
+@media (max-width: 620px) {
+  .card { grid-template-columns: 56px minmax(0, 1fr); grid-template-areas: "img main" "price price" "chart chart" "foot foot"; gap: 12px; }
+  .thumb { width: 56px; height: 56px; }
+  .price { text-align: left; justify-items: start; grid-template-columns: auto 1fr; align-items: center; column-gap: 12px; }
+  .price .low { font-size: 24px; }
+  .price .at { grid-column: 2; grid-row: 1; }
+  .foot .when { flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .busy::after, .skel { animation: none; }
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <a class="back" href="../">← ai.micheldemeere.nl</a>
+    <h1>Prijsalerts</h1>
+    <p class="summary" id="summary" aria-live="polite">Je lijst wordt geladen…</p>
+    <div class="actions">
+      <button class="btn primary" id="open-add" type="button" aria-expanded="false" aria-controls="add">+ Producten toevoegen</button>
+      <button class="btn" id="refresh-all" type="button">Alles verversen</button>
+    </div>
+  </header>
+
+  <section class="panel" id="import" hidden aria-labelledby="import-title">
+    <h2 id="import-title">Overnemen van Tweakers</h2>
+    <p id="import-intro"></p>
+    <ul class="import-list" id="import-list"></ul>
+    <div class="row">
+      <button class="btn primary" id="import-go" type="button">Toevoegen</button>
+      <button class="btn" id="import-cancel" type="button">Annuleren</button>
+      <span class="note" id="import-note" role="status"></span>
+    </div>
+  </section>
+
+  <section class="panel" id="add" hidden aria-labelledby="add-title">
+    <h2 id="add-title">Producten toevoegen</h2>
+    <p>Plak een of meer links naar producten in de Tweakers Pricewatch, of alleen hun productnummers. Eén per regel of gewoon achter elkaar.</p>
+    <textarea id="add-text" aria-label="Links naar producten" placeholder="https://tweakers.net/pricewatch/1234567/naam-van-het-product.html"></textarea>
+    <div class="row">
+      <label class="inline">Doelprijs (optioneel) <input class="money" id="add-target" inputmode="decimal" placeholder="€ 0,00" autocomplete="off"></label>
+      <button class="btn primary" id="add-go" type="button">Toevoegen</button>
+      <span class="note" id="add-note" role="status"></span>
+    </div>
+    <details class="help">
+      <summary>Al je alerts in één keer overnemen</summary>
+      <ol>
+        <li>Sleep deze knop naar je bladwijzerbalk: <a class="bm" id="bookmarklet" href="#">Naar Prijsalerts</a></li>
+        <li>Open op Tweakers de pagina met je prijsalerts (je bent daar gewoon ingelogd).</li>
+        <li>Klik op de bladwijzer. Je komt hier terug met de lijst producten en kiest wat je wilt toevoegen.</li>
+      </ol>
+      <p class="note" style="margin-top:10px">De bladwijzer leest alleen de pagina die je zelf open hebt en stuurt niets naar Tweakers. Hij probeert ook je alertprijs over te nemen; staat die er niet bij, dan vul je de doelprijs hier zelf in.</p>
+    </details>
+  </section>
+
+  <section aria-label="Je alerts" id="alerts-section">
+    <div class="toolbar" id="toolbar" hidden>
+      <label>Sorteren
+        <select id="sort">
+          <option value="target">Dichtst bij doelprijs</option>
+          <option value="drop">Grootste daling</option>
+          <option value="price">Prijs, laag naar hoog</option>
+          <option value="name">Naam</option>
+          <option value="added">Laatst toegevoegd</option>
+        </select>
+      </label>
+      <button class="chipbtn" id="only-deals" type="button" aria-pressed="false">Alleen onder doelprijs</button>
+    </div>
+    <ul class="list" id="list"></ul>
+    <div class="empty-state" id="empty" hidden>
+      <strong>Nog geen alerts</strong>
+      <span>Voeg producten uit de Tweakers Pricewatch toe om hun laagste prijs te volgen.</span>
+      <button class="btn primary" type="button" id="empty-add">+ Producten toevoegen</button>
+    </div>
+    <p class="note err" id="load-error" hidden role="alert"></p>
+  </section>
+</main>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const eur = new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" });
+  const money = (v) => (v == null ? "–" : eur.format(v));
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const store = {
+    get(k, d) { try { return localStorage.getItem("prijsalerts." + k) ?? d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem("prijsalerts." + k, v); } catch {} },
+  };
+
+  let items = [];
+  const busy = new Set();            // ids being refreshed
+  const editing = new Set();         // ids with the target form open
+  let sortBy = store.get("sort", "target");
+  let onlyDeals = store.get("deals", "0") === "1";
+
+  // ---------- API ----------
+  async function api(path, body) {
+    const opt = body ? { method: "POST", headers: { "Content-Type": "application/json", "X-Prijsalerts": "1" }, body: JSON.stringify(body) } : {};
+    let res, data;
+    try { res = await fetch("api/" + path, opt); } catch { throw new Error("Geen verbinding met de server."); }
+    try { data = await res.json(); } catch { throw new Error(`De server gaf een onverwacht antwoord (${res.status}).`); }
+    if (!res.ok) throw new Error(data.error || `Er ging iets mis (${res.status}).`);
+    return data;
+  }
+
+  function parseMoney(s) {
+    s = String(s).trim().replace(/[€\s]/g, "").replace(/,-$/, "");
+    if (!s) return null;
+    if (/^\d+\.\d{1,2}$/.test(s)) return +s;
+    s = s.replace(/\./g, "").replace(",", ".");
+    const n = Number(s);
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : NaN;
+  }
+
+  // ---------- derived numbers ----------
+  const isDeal = (it) => it.low != null && it.target != null && it.low <= it.target;
+  function change(it) {
+    // Change against the previous day with a price, and against the first price seen.
+    const h = it.history;
+    if (!h.length || it.low == null) return null;
+    const prev = h.length > 1 ? h[h.length - 2][1] : null;
+    const first = h[0][1];
+    const min = Math.min(...h.map((p) => p[1]));
+    return { prev: prev == null ? null : it.low - prev, first: it.low - first, lowest: h.length > 2 && it.low <= min, since: h[0][0] };
+  }
+  function sortKey(it) {
+    switch (sortBy) {
+      case "price": return it.low ?? Infinity;
+      case "name": return (it.name || "").toLowerCase();
+      case "added": return -it.added;
+      case "drop": { const c = change(it); return c ? c.first / (it.low - c.first || 1) : Infinity; }
+      default: return it.target != null && it.low != null ? it.low / it.target : (it.low != null ? 1e6 : 2e6);
+    }
+  }
+
+  // ---------- rendering ----------
+  function sparkline(it) {
+    const h = it.history;
+    if (h.length < 2) {
+      return `<div class="chart"><div class="legend"><span>Het prijsverloop bouwt zich vanaf ${h.length ? "vandaag" : "de eerste meting"} op.</span></div></div>`;
+    }
+    const prices = h.map((p) => p[1]);
+    let lo = Math.min(...prices), hi = Math.max(...prices);
+    const t = it.target;
+    const showT = t != null && t >= lo - (hi - lo || lo * 0.1) * 1.5 && t <= hi * 1.5;
+    if (showT) { lo = Math.min(lo, t); hi = Math.max(hi, t); }
+    if (hi === lo) { hi += 1; lo -= 1; }
+    // x by date, so gaps (days without a measurement) show as gaps in time
+    const d0 = Date.parse(h[0][0]), d1 = Date.parse(h[h.length - 1][0]);
+    const W = 600, H = 54, pad = 4;
+    const x = (d) => ((Date.parse(d) - d0) / (d1 - d0 || 1)) * W;
+    const y = (v) => pad + (1 - (v - lo) / (hi - lo)) * (H - pad * 2);
+    let line = "";
+    h.forEach(([d, v], i) => {
+      // a step line: the price holds until the next measurement
+      line += i === 0 ? `M${x(d).toFixed(1)},${y(v).toFixed(1)}` : `H${x(d).toFixed(1)}V${y(v).toFixed(1)}`;
+    });
+    const area = `${line}V${H}H0Z`;
+    const fmtDay = (d) => new Date(d).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+    const label = `Laagste prijs van ${fmtDay(h[0][0])} tot ${fmtDay(h[h.length - 1][0])}: tussen ${money(Math.min(...prices))} en ${money(Math.max(...prices))}`;
+    return `<div class="chart">
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">
+        <path class="area" d="${area}"/>
+        ${showT ? `<line class="tgt" x1="0" x2="${W}" y1="${y(t)}" y2="${y(t)}"/>` : ""}
+        <path class="line" d="${line}"/>
+      </svg>
+      <div class="legend"><span>${fmtDay(h[0][0])}</span><span>laagst ${money(Math.min(...prices))} · hoogst ${money(Math.max(...prices))}${showT ? ` · <span class="t">- - doel</span>` : ""}</span><span>${fmtDay(h[h.length - 1][0])}</span></div>
+    </div>`;
+  }
+
+  function ago(ts) {
+    if (!ts) return "nog niet opgehaald";
+    const m = Math.round((Date.now() / 1000 - ts) / 60);
+    if (m < 2) return "zojuist bijgewerkt";
+    if (m < 60) return `${m} min geleden bijgewerkt`;
+    const h = Math.round(m / 60);
+    if (h < 24) return `${h} uur geleden bijgewerkt`;
+    return `${Math.round(h / 24)} dagen geleden bijgewerkt`;
+  }
+
+  function card(it) {
+    const deal = isDeal(it);
+    const loading = busy.has(it.id) && it.low == null;
+    const c = change(it);
+    const name = it.name || `Product ${it.id}`;
+    const img = it.image
+      ? `<img class="thumb" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'thumb empty',textContent:'€'}))">`
+      : `<div class="thumb empty" aria-hidden="true">€</div>`;
+
+    const shops = it.shops.length
+      ? `<ol class="shops" aria-label="Goedkoopste winkels">${it.shops.map((s, i) => `<li><span class="rank">${i + 1}</span><span class="shop">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.shop)}</a>` : esc(s.shop)}</span><span class="p num">${money(s.price)}</span></li>`).join("")}</ol>
+         ${it.count > it.shops.length ? `<span class="shops more">en nog ${it.count - it.shops.length} andere ${it.count - it.shops.length === 1 ? "winkel" : "winkels"}</span>` : ""}`
+      : loading ? `<ol class="shops"><li><span class="skel">Winkel wordt opgehaald</span></li></ol>` : "";
+
+    let status;
+    if (it.target == null) status = `<button class="status" type="button" data-act="edit">Doelprijs instellen</button>`;
+    else if (it.low == null) status = `<span class="status">Doel ${money(it.target)}</span>`;
+    else if (deal) status = `<span class="status deal">✓ Onder je doel van ${money(it.target)}</span>`;
+    else {
+      const diff = it.low - it.target;
+      status = `<span class="status">Nog ${money(diff)} (${Math.round((diff / it.target) * 100)}%) boven doel</span>`;
+    }
+
+    let changeTxt = "";
+    if (c) {
+      const d = c.prev ?? c.first;
+      if (Math.abs(d) >= 0.01) changeTxt = `<span class="change ${d < 0 ? "down" : "up"}">${d < 0 ? "▼" : "▲"} ${money(Math.abs(d))} ${c.prev != null ? "sinds vorige meting" : "sinds eerste meting"}</span>`;
+      if (c.lowest) changeTxt += `<span class="change down">Laagste prijs tot nu toe</span>`;
+    }
+
+    const editForm = editing.has(it.id)
+      ? `<form data-act="save-target"><label class="inline">Doelprijs <input class="money" name="target" inputmode="decimal" value="${it.target != null ? esc(String(it.target).replace(".", ",")) : ""}" placeholder="€ 0,00" autocomplete="off"></label><button class="btn small primary">Bewaar</button><button class="btn small link" type="button" data-act="cancel">Annuleer</button></form>`
+      : `<button class="btn small link" type="button" data-act="edit">Doelprijs</button>`;
+
+    return `<li class="card${deal ? " is-deal" : ""}" data-id="${it.id}">
+      ${img}
+      <div class="main">
+        <h3><a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a></h3>
+        ${shops}
+        ${it.error ? `<p class="err-box">${esc(it.error)}${it.low != null ? " Je ziet de laatst bekende prijzen." : ""}</p>` : ""}
+      </div>
+      <div class="price">
+        <span class="low${loading ? " skel" : ""}">${loading ? "€ 000,00" : money(it.low)}</span>
+        ${status}
+        ${changeTxt}
+      </div>
+      ${sparkline(it)}
+      <div class="foot">
+        <span class="when${busy.has(it.id) ? " busy" : ""}">${busy.has(it.id) ? "bijwerken" : ago(it.fetched)}</span>
+        ${editForm}
+        <button class="btn small link" type="button" data-act="refresh" ${busy.has(it.id) ? "disabled" : ""}>Ververs</button>
+        <button class="btn small link danger" type="button" data-act="remove" aria-label="Verwijder ${esc(name)}">Verwijder</button>
+      </div>
+    </li>`;
+  }
+
+  function render() {
+    const list = $("list");
+    const focusId = document.activeElement?.closest?.(".card")?.dataset.id;
+    const focusAct = document.activeElement?.dataset?.act || (document.activeElement?.name === "target" ? "input" : "");
+
+    const shown = items.filter((it) => !onlyDeals || isDeal(it));
+    shown.sort((a, b) => { const ka = sortKey(a), kb = sortKey(b); return typeof ka === "string" ? ka.localeCompare(kb, "nl") : ka - kb; });
+    list.innerHTML = shown.map(card).join("");
+
+    $("empty").hidden = items.length > 0;
+    $("toolbar").hidden = items.length === 0;
+    $("sort").value = sortBy;
+    $("only-deals").setAttribute("aria-pressed", String(onlyDeals));
+
+    const deals = items.filter(isDeal).length;
+    const withPrice = items.filter((it) => it.low != null).length;
+    $("summary").innerHTML = items.length
+      ? `<strong>${items.length}</strong> ${items.length === 1 ? "alert" : "alerts"} · <strong class="deal">${deals}</strong> onder je doelprijs` +
+        (withPrice < items.length ? ` · ${items.length - withPrice} nog zonder prijs` : "") +
+        (busy.size ? ` · <span class="busy">${busy.size} bijwerken</span>` : "")
+      : "Je hebt nog geen alerts.";
+    if (onlyDeals && !shown.length && items.length) list.innerHTML = `<li class="empty-state"><span>Nog niets onder je doelprijs.</span></li>`;
+
+    // keep keyboard focus on the same control after a re-render
+    if (focusId) {
+      const card = list.querySelector(`.card[data-id="${focusId}"]`);
+      const el = focusAct === "input" ? card?.querySelector("input[name=target]") : card?.querySelector(`[data-act="${focusAct}"]`);
+      el?.focus();
+    }
+  }
+
+  function toast(msg) {
+    const t = $("toast");
+    t.textContent = msg; t.hidden = false;
+    clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 3500);
+  }
+
+  // ---------- loading and refreshing ----------
+  function put(it) {
+    const i = items.findIndex((x) => x.id === it.id);
+    if (i >= 0) items[i] = it; else items.push(it);
+  }
+
+  let queue = [], running = false;
+  function enqueue(ids, force = false) {
+    for (const id of ids) if (!queue.some((q) => q.id === id)) { queue.push({ id, force }); busy.add(id); }
+    render();
+    if (!running) run();
+  }
+  async function run() {
+    running = true;
+    while (queue.length) {
+      const { id, force } = queue.shift();
+      try {
+        put(await api(`product.php?id=${id}${force ? "&force=1" : ""}`));
+      } catch (e) {
+        const it = items.find((x) => x.id === id);
+        if (it) it.error = e.message;
+      }
+      busy.delete(id);
+      render();
+    }
+    running = false;
+  }
+
+  async function load() {
+    try {
+      const data = await api("list.php");
+      items = data.items;
+      $("load-error").hidden = true;
+      render();
+      enqueue(items.filter((it) => it.stale).map((it) => it.id));
+    } catch (e) {
+      $("summary").textContent = "";
+      $("load-error").textContent = "Je lijst kon niet geladen worden: " + e.message;
+      $("load-error").hidden = false;
+    }
+  }
+
+  async function add(entries, note) {
+    note.className = "note"; note.textContent = "Bezig met toevoegen…";
+    try {
+      const data = await api("save.php", { action: "add", items: entries });
+      const before = new Set(items.map((it) => it.id));
+      items = data.items;
+      const r = data.report;
+      const parts = [];
+      if (r.added) parts.push(`${r.added} toegevoegd`);
+      if (r.known) parts.push(`${r.known} stond${r.known === 1 ? "" : "en"} er al`);
+      if (r.invalid) parts.push(`${r.invalid} niet herkend`);
+      note.className = r.added || r.known ? "note ok" : "note err";
+      note.textContent = parts.join(", ") + ".";
+      render();
+      enqueue(items.filter((it) => !before.has(it.id)).map((it) => it.id));
+      return r;
+    } catch (e) {
+      note.className = "note err"; note.textContent = e.message;
+      return null;
+    }
+  }
+
+  // ---------- add panel ----------
+  function toggleAdd(open) {
+    $("add").hidden = !open;
+    $("open-add").setAttribute("aria-expanded", String(open));
+    if (open) $("add-text").focus();
+  }
+  $("open-add").onclick = () => toggleAdd($("add").hidden);
+  $("empty-add").onclick = () => toggleAdd(true);
+
+  $("add-go").onclick = async () => {
+    const text = $("add-text").value;
+    const refs = [...new Set(text.match(/https?:\/\/(?:www\.)?tweakers\.net\/pricewatch\/\d{3,9}[^\s"'<>]*|\b\d{5,9}\b/gi) || [])];
+    const note = $("add-note");
+    if (!refs.length) { note.className = "note err"; note.textContent = "Geen Pricewatch-links of productnummers gevonden."; return; }
+    const target = parseMoney($("add-target").value);
+    if (Number.isNaN(target)) { note.className = "note err"; note.textContent = "Die doelprijs begrijp ik niet. Schrijf hem als 199,95."; $("add-target").focus(); return; }
+    $("add-go").disabled = true;
+    const r = await add(refs.map((ref) => ({ ref, target })), note);
+    $("add-go").disabled = false;
+    if (r && (r.added || r.known)) { $("add-text").value = ""; $("add-target").value = ""; }
+  };
+
+  // ---------- import from the bookmarklet ----------
+  // The bookmarklet runs on your Tweakers alerts page and comes back here with #import=[{ref,name,target}, ...].
+  const bm = `(()=>{const S=new Map(),R=document.querySelector('main,[id=contentArea],[id=content]')||document.body;R.querySelectorAll('a[href*="/pricewatch/"]').forEach(a=>{const m=a.href.match(/tweakers\\.net\\/pricewatch\\/(\\d{3,9})/i);if(!m)return;const row=a.closest('tr,li,article,[class*=alert]')||a.parentElement;let t=null;const i=row&&[...row.querySelectorAll('input')].find(x=>/\\d/.test(x.value));if(i)t=i.value;else if(row){const x=row.textContent.match(/(?:alert|onder|maximaal|max\\.?|doel|grens)[^\\u20ac\\d]{0,30}\\u20ac\\s*([\\d.]+(?:,\\d{1,2}|,-)?)/i);if(x)t=x[1];}const n=(a.textContent||'').trim().replace(/\\s+/g,' ');const p=S.get(m[1]);if(!p)S.set(m[1],{ref:a.href.split('#')[0],name:n,target:t});else{if(n.length>p.name.length)p.name=n;if(!p.target&&t)p.target=t;}});if(!S.size){alert('Geen Pricewatch-producten gevonden op deze pagina.');return;}location.href=${JSON.stringify(location.href.split("#")[0])}+'#import='+encodeURIComponent(JSON.stringify([...S.values()].slice(0,300)));})()`;
+  $("bookmarklet").href = "javascript:" + encodeURI(bm).replace(/#/g, "%23");
+  $("bookmarklet").onclick = (e) => { e.preventDefault(); toast("Sleep deze knop naar je bladwijzerbalk en klik er op Tweakers op."); };
+
+  let pending = [];
+  function readImport() {
+    const m = location.hash.match(/^#import=(.*)$/);
+    if (!m) return;
+    history.replaceState(null, "", location.pathname + location.search);
+    try { pending = JSON.parse(decodeURIComponent(m[1])); } catch { pending = []; }
+    pending = (Array.isArray(pending) ? pending : []).filter((p) => p && /pricewatch\/\d+/.test(p.ref || ""));
+    if (!pending.length) { toast("De bladwijzer vond geen producten."); return; }
+    const known = new Set(items.map((it) => it.id));
+    $("import-intro").textContent = `De bladwijzer vond ${pending.length} ${pending.length === 1 ? "product" : "producten"}. Haal het vinkje weg bij wat je niet wilt volgen; producten die al in je lijst staan krijgen alleen de gevonden doelprijs.`;
+    $("import-list").innerHTML = pending.map((p, i) => {
+      const id = +(p.ref.match(/pricewatch\/(\d+)/) || [])[1];
+      const t = p.target != null ? parseMoney(p.target) : null;
+      return `<li><label><input type="checkbox" data-i="${i}" checked>
+        <span class="nm">${esc(p.name || p.ref)}<small>${known.has(id) ? "staat al in je lijst" : esc(p.ref.replace(/^https?:\/\/(www\.)?/, ""))}</small></span>
+        <span class="num">${t && !Number.isNaN(t) ? money(t) : "geen doel"}</span></label></li>`;
+    }).join("");
+    $("import").hidden = false;
+    $("import-note").textContent = "";
+    $("import-go").focus();
+  }
+  $("import-cancel").onclick = () => { $("import").hidden = true; pending = []; };
+  $("import-go").onclick = async () => {
+    const chosen = [...$("import-list").querySelectorAll("input:checked")].map((c) => pending[+c.dataset.i]);
+    if (!chosen.length) { $("import-note").className = "note err"; $("import-note").textContent = "Je hebt niets aangevinkt."; return; }
+    $("import-go").disabled = true;
+    const r = await add(chosen.map((p) => {
+      const t = p.target != null ? parseMoney(p.target) : null;
+      return { ref: p.ref, name: p.name, target: Number.isNaN(t) ? null : t };
+    }), $("import-note"));
+    $("import-go").disabled = false;
+    if (r) { setTimeout(() => ($("import").hidden = true), 1800); }
+  };
+  addEventListener("hashchange", readImport);
+
+  // ---------- card actions ----------
+  $("list").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-act]");
+    const cardEl = e.target.closest(".card");
+    if (!btn || !cardEl || btn.tagName === "FORM") return;
+    const id = +cardEl.dataset.id;
+    const it = items.find((x) => x.id === id);
+    const act = btn.dataset.act;
+    if (act === "edit") {
+      editing.add(id); render();
+      $("list").querySelector(`.card[data-id="${id}"] input[name=target]`)?.focus();
+    } else if (act === "cancel") {
+      editing.delete(id); render();
+      $("list").querySelector(`.card[data-id="${id}"] [data-act=edit]`)?.focus();
+    } else if (act === "refresh") {
+      enqueue([id], true);
+    } else if (act === "remove") {
+      if (!confirm(`"${it?.name || "Dit product"}" uit je lijst verwijderen? Het prijsverloop blijft bewaard als je het later weer toevoegt.`)) return;
+      try { items = (await api("save.php", { action: "remove", id })).items; render(); toast("Verwijderd."); }
+      catch (err) { toast(err.message); }
+    }
+  });
+  $("list").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cardEl = e.target.closest(".card");
+    const id = +cardEl.dataset.id;
+    const input = e.target.elements.target;
+    const t = parseMoney(input.value);
+    if (Number.isNaN(t)) { toast("Die doelprijs begrijp ik niet. Schrijf hem als 199,95."); input.focus(); return; }
+    try {
+      items = (await api("save.php", { action: "target", id, target: t })).items;
+      editing.delete(id); render();
+      $("list").querySelector(`.card[data-id="${id}"] [data-act=edit]`)?.focus();
+      toast(t == null ? "Doelprijs verwijderd." : `Doelprijs ${money(t)} bewaard.`);
+    } catch (err) { toast(err.message); }
+  });
+
+  $("sort").onchange = (e) => { sortBy = e.target.value; store.set("sort", sortBy); render(); };
+  $("only-deals").onclick = () => { onlyDeals = !onlyDeals; store.set("deals", onlyDeals ? "1" : "0"); render(); };
+  $("refresh-all").onclick = () => enqueue(items.map((it) => it.id), true);
+
+  load().then(readImport);
+})();
+</script>
+</body>
+</html>

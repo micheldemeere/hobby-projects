@@ -11,6 +11,13 @@ It listens through the microphone: the page asks for access as soon as it opens.
 - **Vocals** take the foreground on their own layer over the music: a *voice wave* across the middle, five glowing, layered waves that swell with the loudness of the voice, ripple tighter and change colour with its pitch, with the real band-passed voice waveform as a sharp white line through them. A faint melody trace follows the sung pitch. While someone sings, the music steps back, most of all in a band behind the voice. Detection uses harmonic peakiness in 250–3500 Hz plus a harmonic-product pitch estimate above the kick drum; the *vocals* tag shows when it's sure.
 - **Screen-filling music**: a slow plasma colour field feeds the feedback loop so the music always fills the screen, pulsing with the bass.
 
+## Two styles
+
+Switch with the **Style** button in the bar or the `O` key; the choice is remembered.
+
+- **Psychedelic**: the feedback-loop visuals below.
+- **Op Art**: crisp black-and-white optical illusions drawn fresh each frame: Spiral, Moire Rings, Bulge, Flower, Fluid, Tunnel, Moire Grid and Chevrons. The bass makes the pattern pulse, scenes melt into each other on the beat, the mood sets the speed and which scenes appear, and intense music adds RGB colour separation and now and then a colour wash. The voice wave shows on top in both styles. High-contrast moving patterns can be intense to watch; calm mode slows them down.
+
 ## Effects
 
 - Warps: Tunnel, Spiral, Ripple, Petals, Vortex, Exhale, Fractal, Wormhole, Liquid, Mandala, Shatter, Hypno, Dive
@@ -23,6 +30,7 @@ It listens through the microphone: the page asks for access as soon as it opens.
 ## Controls
 
 - **← Home** (top left) goes back to the home page
+- `O` or the **Style** button switches between Psychedelic and Op Art
 
 - **Click** anywhere on the picture: next visualization
 - `Space` / `→` next, `B` / `←` previous, `A` auto-cycle, `C` calm mode, `F` fullscreen, `H` hide controls

@@ -757,29 +757,25 @@ vec2 vary(vec2 p){
   p = mat2(cos(tw), -sin(tw), sin(tw), cos(tw)) * p;
   // on the beat the middle punches outward hardest, the edges only a little
   // on every beat and hit the very middle (about 40 px) punches in hard; the rest only a little
-  return p * pow(r, uVDens - 1.0) * (1.0 - uBeat * 0.04 - uKick * 0.35 * exp(-r / (40.0 * uPx)));
+  return p * pow(r, uVDens - 1.0) * (1.0 - uBeat * 0.04 - uKick * 0.55 * exp(-r / (40.0 * uPx)));
 }
-// The middle: a tiny black hole in the scene's own figure (d = gShape) with a thin bright
-// rim, pulsing with the beat and the bass between 1 and 16 screen pixels across, never more,
+// The middle: a tiny pure-black hole in the scene's own figure (d = gShape), no outline, pulsing with the beat and the bass between 1 and 16 screen pixels across, never more,
 // and mostly near the small end (the curve only reaches the top on the hardest hits).
 vec3 hole(vec3 c, float d){
   // resting size mostly 1 px; every beat it pops open toward 16 px and shrinks back
-  float pulse = max(pow(clamp(uVHole + uBass * 0.2, 0.0, 1.0), 2.5), pow(max(uBeat, uKick * 0.85), 0.7));
+  float pulse = max(pow(clamp(uVHole + uBass * 0.2, 0.0, 1.0), 2.5), pow(max(uBeat, uKick), 0.5));
   float h = uPx * (0.5 + 7.5 * pulse);               // radius: 0.5 to 8 px
   float hw = max(fwidth(d), 1e-5);
-  c = mix(c, vec3(0.0), smoothstep(h + hw, h - hw, d));
-  return mix(c, vec3(1.0), smoothstep(hw * 1.5, 0.0, abs(d - h)) * 0.8);
+  return mix(c, vec3(0.0), smoothstep(h + hw, h - hw, d));   // pure black, no outline
 }
 vec3 look(vec2 p0, float t){
   vec2 p = p0, q = vary(p0);
-  if (uMix >= 1.0) { vec3 c = scene(fractalFold(q, min(3.0, uFracB + uVFold), t), int(uSceneB + 0.5), t); return hole(c, gShape); }
+  if (uMix >= 1.0) return scene(fractalFold(q, min(3.0, uFracB + uVFold), t), int(uSceneB + 0.5), t);
   vec3 a = scene(fractalFold(q, min(3.0, uFracA + uVFold), t), int(uSceneA + 0.5), t);
   float sA = gShape;
-  a = hole(a, sA);
   if (uMix <= 0.0) return a;
   vec3 b = scene(fractalFold(q, min(3.0, uFracB + uVFold), t), int(uSceneB + 0.5), t);
   float sB = gShape;
-  b = hole(b, sB);
   // The blend: over the whole screen at once, the old and new scene interleave through a
   // pattern of shapes (their own figures, rings, circles, spiral arms...). The pattern is a
   // field f from 0 to 1; as the blend runs (k: 0 -> 1, about 30 s) every part of the screen
@@ -839,6 +835,7 @@ void main(){
   // With several splits, fast and slow rings alternate outward; their borders are circles or
   // the scene's own figure (gShape, set while drawing the fast picture).
   vec3 c = look(p, uTime);
+  float holeShape = gShape;                         // the figure of the (newest) scene, fast clock
   if (uSplitR < 1.5) {
     float d = uSplitShape > 0.5 ? gShape : length(p);
     float sr = uSplitR * (1.0 + uBeat * 0.7);       // the core swells on every beat
@@ -859,6 +856,8 @@ void main(){
   c *= 1.0 - uDuck * (0.45 + 0.45 * band);           // the voice steps in front
   vec2 q = vUv - 0.5;
   c *= 1.0 - dot(q, q) * 0.35;
+  // the middle comes last, so it is always pure black, whatever flips or tints came before
+  c = hole(c, holeShape);
   o = vec4(c, 1.0);
 }`;
 

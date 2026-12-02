@@ -745,13 +745,13 @@ vec2 vary(vec2 p){
   float tw = uVTwist * lr;
   p = mat2(cos(tw), -sin(tw), sin(tw), cos(tw)) * p;
   // on the beat the middle punches outward hardest, the edges only a little
-  return p * pow(r, uVDens - 1.0) * (1.0 - uBeat * (0.06 + 0.5 * exp(-r * 5.0)));
+  return p * pow(r, uVDens - 1.0) * (1.0 - uBeat * (0.05 + 0.3 * exp(-r * 6.0)));
 }
 // The middle opens into a black hole in the scene's own figure (d = gShape), with a thin
 // bright rim; it grows and shrinks within the scene, and every beat it pops wide open.
 vec3 hole(vec3 c, float d){
   // capped: the middle never gets big, even on a hard beat
-  float h = min(0.1, uVHole * (1.0 + uBeat * 0.9 + uBass * 0.2) + uBeat * uBeat * 0.05);
+  float h = min(0.055, uVHole * (1.0 + uBeat * 0.7 + uBass * 0.15) + uBeat * uBeat * 0.025);
   if (h < 0.002) return c;
   float hw = fwidth(d) * 1.5;
   c = mix(c, vec3(0.0), smoothstep(h + hw, h - hw, d));
@@ -767,49 +767,46 @@ vec3 look(vec2 p0, float t){
   vec3 b = scene(fractalFold(q, min(3.0, uFracB + uVFold), t), int(uSceneB + 0.5), t);
   float sB = gShape;
   b = hole(b, sB);
-  // The new scene is born deep in the centre of the tunnel and grows outward at the speed of
-  // the tunnel (exponentially), so for a while the new shape fills the inner layers while
-  // the old one still surrounds it, until it reaches the edges.
+  // The blend: over the whole screen at once, the old and new scene interleave through a
+  // pattern of shapes (their own figures, rings, circles, spiral arms...). The pattern is a
+  // field f from 0 to 1; as the blend runs (k: 0 -> 1, about 30 s) every part of the screen
+  // whose f is below the line switches to the new scene, so both stay visible together for
+  // most of the blend. A slight bias makes the centre start and the edges finish.
   int w = int(uWipe + 0.5);
-  float lr = log(length(p) + 1e-4), ang = atan(p.y, p.x);
-  float k = uMix;   // steady growth, at the pace of the tunnel, over the whole (long) blend
-  float grow = mix(log(0.006), log(1.8), k);
-  float edge;
+  float r = length(p), lr = log(r + 1e-4), ang = atan(p.y, p.x);
+  float k = uMix;
+  float rn = clamp(r / 0.9, 0.0, 1.0);
   float lumA = dot(a, vec3(0.333)), lumB = dot(b, vec3(0.333));
+  float f;
   if (w == 10) {
-    // both scenes' figures at once: the new one's white shapes push through the old one's black
-    edge = lr - grow - (lumB - lumA) * 1.4;
+    // both figures at once: where the new one is white and the old one black, it switches first
+    f = 0.5 + 0.5 * (lumA - lumB);
   } else if (w == 11) {
-    // the border is a figure halfway between the old scene's shape and the new one's
-    edge = 0.5 * (log(sA + 1e-4) + log(sB + 1e-4)) - grow;
+    // rings shaped halfway between the old and the new figure, switching ring by ring
+    f = fract(0.5 * (log(sA + 1e-4) + log(sB + 1e-4)) * 1.4 - uTime * 0.08);
   } else if (w == 5) {
-    // the new scene's own figures: its white shapes reach out far beyond the growing core
-    edge = lr - grow - lumB * 1.6;
+    f = 1.0 - lumB;                  // the new scene's white figures appear first
   } else if (w == 6) {
-    // the old scene's figures: its black shapes give way first, its white lines hold on longest
-    edge = lr - grow - (1.0 - lumA) * 1.6;
+    f = lumA;                        // the old scene's black gives way first, its white lines last
   } else if (w == 7 || w == 8) {
-    // circles (7) or diamonds (8) everywhere, on a grid that flows out of the centre: they open
-    // up, sit half-open for most of the blend with the old scene between them, then close
-    vec2 g = vec2(lr * 3.0 - uTime * 0.25, ang * 18.0 / TAU * 1.0);
-    vec2 id = floor(g), f = fract(g) - 0.5;
-    float d = w == 7 ? length(f) : (abs(f.x) + abs(f.y)) * 0.75;
+    // circles (7) or diamonds (8) everywhere, on a grid that flows out of the centre
+    vec2 g = vec2(lr * 3.0 - uTime * 0.25, ang * 18.0 / TAU);
+    vec2 id = floor(g), fc = fract(g) - 0.5;
+    float d = w == 7 ? length(fc) : (abs(fc.x) + abs(fc.y)) * 0.75;
     float jit = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453);
-    edge = d - (k * 0.85 - 0.12 + 0.12 * jit);
+    f = clamp(d / 0.72, 0.0, 1.0) * 0.85 + jit * 0.15;
   } else if (w == 9) {
-    // spiral arms sweeping out of the centre
-    float arm = abs(fract(ang * 5.0 / TAU + lr * 0.6 - uTime * 0.05) - 0.5) * 2.0;
-    edge = arm - (k * 1.15 - 0.08);
+    f = abs(fract(ang * 5.0 / TAU + lr * 0.6 - uTime * 0.05) - 0.5) * 2.0;   // spiral arms
   } else if (w == 4) {
-    // rings: every other ring turns first, then the ones between
-    float order = step(0.5, fract(log(length(p) + 1e-4) * 1.6));
-    edge = log(length(p) + 1e-4) + order * 0.7 - grow;
+    f = fract(lr * 1.6 - uTime * 0.08);                                      // rings flowing out
   } else {
-    edge = log(wipeD(p, w) + 1e-4) - grow;
+    f = fract(log(wipeD(p, w) + 1e-4) * 1.5 - uTime * 0.08);                  // nested stars, diamonds, flowers, circles
   }
+  f = f * 0.75 + rn * 0.25;
+  float edge = f - (k * 1.2 - 0.1);
   float fw = fwidth(edge) + 1e-5;
   vec3 c = mix(a, b, smoothstep(fw, -fw, edge));
-  c = mix(c, vec3(1.0), smoothstep(0.05 + fw, 0.02, abs(edge)) * 0.9);    // bright outline of the shape
+  c = mix(c, vec3(1.0), smoothstep(0.012 + fw, 0.004, abs(edge)) * 0.5);   // a thin bright seam between them
   return c;
 }
 void main(){
@@ -1324,7 +1321,8 @@ function trackMood(now, b, m, t) {
   if (moodCandidate !== mood && now - moodSince > 4000) {
     mood = moodCandidate;
     $("mood").textContent = mood;
-    if (auto && style !== "op" && life > 0.1) nextPreset(now, { quiet: true, dur: mood === "chill" ? 5 : 2.5 });
+    if (style === "op") opMusicChange(now);
+    else if (auto && life > 0.1) nextPreset(now, { quiet: true, dur: mood === "chill" ? 5 : 2.5 });
   }
 }
 
@@ -1413,14 +1411,29 @@ function morphMix(now) {
   return (morph.mix = smooth(x));
 }
 
-const OP_BLEND = 150, OP_HOLD = 25;   // op art: seconds old and new share the screen, then seconds alone
+const OP_BLEND = 30, OP_HOLD = 90;   // op art: seconds old and new share the screen, then seconds alone
 const opDue = now => now - presetStart >= (OP_BLEND + OP_HOLD) * 1000;
+// When the music changes (it comes back after a pause, a drop hits, it breaks down, or the
+// mood flips), op art moves on early, once the scene has had at least 20 s on its own.
+function opMusicChange(now) {
+  if (style !== "op" || !auto || morph.mix < 1) return;
+  if (now - presetStart < (OP_BLEND + 20) * 1000) return;
+  nextPreset(now, { quiet: true, auto: true });
+}
+let quietSince = 0;
+function watchMusic(now) {
+  if (bands.loud < 0.015) { if (!quietSince) quietSince = now; return; }
+  if (quietSince && now - quietSince > 1500) opMusicChange(now);   // back after a pause
+  quietSince = 0;
+  if (bands.loud > 0.05 && bands.loud > feat.energy * 1.8) opMusicChange(now);   // a drop / big build
+  else if (feat.energy > 0.06 && bands.loud < feat.energy * 0.35) opMusicChange(now);   // a breakdown
+}
 function setPreset(p, now, { quiet = false, dur = 0.8, auto: autoSwitch = false } = {}) {
   // Start from whatever dominates the screen right now.
   morph.from = morph.mix < 0.5 ? morph.from : morph.to;
   // op art: the new scene grows out of the tunnel; automatic changes blend for a whole minute,
-  // a click or key blends in over 40 seconds
-  if (style === "op") dur = autoSwitch ? OP_BLEND : 40;
+  // a click or key blends just as slowly
+  if (style === "op") dur = OP_BLEND;
   morph.to = p; morph.start = now; morph.dur = dur; morph.mix = 0;
   preset = p; presetStart = now; live.drift = p.drift;
   beatsSincePreset = 0;
@@ -2088,11 +2101,11 @@ let opTime = 0, opBass = 0, opKick = 0;
 const opVar = { twist: 0, tTwist: 0, dens: 1, tDens: 1, fold: 0, inv: 0, at: 0, hole: 0, tHole: 0, trip: -1, tripDir: 0, mode: 0 };
 function opVary(now) {
   opVar.tTwist = pick([0, 0, 0.5, -0.5, 1.3, -1.3]);
-  opVar.tDens = pick([0.6, 0.8, 1, 1, 1.4, 1.9]);
+  opVar.tDens = pick([0.85, 1, 1, 1.25, 1.5, 1.8]);   // never below ~0.85: that would blow the middle up
   opVar.fold = pick([0, 0, 0, 1, 1, 2]);
   if (Math.random() < 0.3) opVar.inv = 1 - opVar.inv;
   opVar.mode = pick([0, 1, 1, 2, 2, 3, 4, 4, 5, 5]);
-  opVar.tHole = pick([0, 0, 0.02, 0.03, 0.045, 0.06]);    // the middle grows and shrinks, never too big
+  opVar.tHole = pick([0, 0, 0.012, 0.02, 0.028, 0.035]);    // the middle grows and shrinks, never too big
   // now and then the middle sets off on a slow trip and always comes back to the centre
   if (opVar.trip < 0 && Math.random() < 0.15) { opVar.trip = 0; opVar.tripDir = Math.random() * Math.PI * 2; }
   opVar.at = now;
@@ -2110,6 +2123,7 @@ function frame(now) {
   analyse(now);
   const hasAudio = mode !== "none";
   autoTick(now);
+  watchMusic(now);
   const mixNow = morphMix(now);
   // "life": 1 while music plays, gliding to 0 (standing still) when it goes quiet or stops.
   // Quiet music slows everything right down; silence freezes it. Wakes up fast when sound returns.

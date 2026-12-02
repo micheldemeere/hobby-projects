@@ -313,10 +313,14 @@ function refresh_product(array $alert, bool $debug = false): array {
     // Keep the last good prices when this fetch failed, so the list still shows something.
     $old = read_json(cache_file($id));
     $data['hist_synced'] = (int)($old['hist_synced'] ?? 0);
+    $was = isset($old['low']) ? (float)$old['low'] : null;   // the lowest price before this fetch
     if ($data['error'] !== '' && !empty($old['low'])) {
         $data = array_merge($old, ['error' => $data['error'], 'failed' => time()]);
     }
     write_json(cache_file($id), $data);
+
+    // Only drops are reported (not the first price, not rises).
+    if ($data['error'] === '' && $data['low'] !== null && $was !== null && $data['low'] < $was - 0.005) notify_drop($alert, $data, $was);
 
     if ($data['error'] === '' && $data['low'] !== null) {
         $h = read_json(history_file($id));
@@ -359,6 +363,54 @@ function refresh_product(array $alert, bool $debug = false): array {
         'history' => $histLog,
     ];
     return $data;
+}
+
+// ---------- Telegram: a message when a lowest price drops ----------
+// Your own bot (made with @BotFather) sends you the messages. Its token and your chat are stored in telegram.json
+// in the data folder; they are set up from the page (telegram.php) and never sent back to the browser.
+// TELEGRAM_BASE exists only for local testing against a fake.
+
+function telegram(): array { return read_json(data_dir() . '/telegram.json'); }
+function save_telegram(?array $t): void {
+    $f = data_dir() . '/telegram.json';
+    if ($t === null) { @unlink($f); return; }
+    write_json($f, $t);
+    @chmod($f, 0600);
+}
+
+function tg_call(string $token, string $method, array $params = []): ?array {
+    $base = getenv('TELEGRAM_BASE') ?: 'https://api.telegram.org';
+    $ch = curl_init("$base/bot$token/$method");
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode($params), CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+    ]);
+    $r = json_decode((string)curl_exec($ch), true);
+    curl_close($ch);
+    return is_array($r) ? $r : null;
+}
+
+function tg_send(string $html): bool {
+    $t = telegram();
+    if (empty($t['token']) || empty($t['chat'])) return false;
+    $r = tg_call($t['token'], 'sendMessage', ['chat_id' => $t['chat'], 'text' => $html, 'parse_mode' => 'HTML', 'link_preview_options' => ['is_disabled' => true]]);
+    return (bool)($r['ok'] ?? false);
+}
+
+function eur(float $p): string { return '€ ' . number_format($p, 2, ',', '.'); }
+
+// "📉 Sonos Arc Ultra Zwart: € 899,00 → € 849,00 (−€ 50,00) bij Coolblue", plus the target and a link.
+function notify_drop(array $alert, array $data, float $was): void {
+    $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+    $now = (float)$data['low'];
+    $name = ($data['name'] ?? '') ?: (($alert['name'] ?? '') ?: 'Product ' . $alert['id']);
+    $shop = $data['shops'][0]['shop'] ?? '';
+    $msg = "📉 <b>{$e($name)}</b>\n" . eur($was) . ' → <b>' . eur($now) . '</b> (−' . eur($was - $now) . ')' . ($shop !== '' ? ' bij ' . $e($shop) : '');
+    $target = $alert['target'] ?? null;
+    if ($target !== null) $msg .= $now <= $target ? "\n✅ Onder je doelprijs van " . eur((float)$target) . '!' : "\nDoel " . eur((float)$target) . ', nog ' . eur($now - $target) . ' erboven';
+    $url = ($data['url'] ?? '') ?: product_url((int)$alert['id'], (string)($alert['slug'] ?? ''));
+    $msg .= "\n<a href=\"{$e($url)}\">Bekijk op Tweakers</a>";
+    tg_send($msg);
 }
 
 // Tweakers' own price history, so the chart starts when the product came into the Pricewatch instead of when

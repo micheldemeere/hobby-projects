@@ -403,6 +403,7 @@ const OPART = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
 uniform vec2 uRes;
+uniform float uPx;              // one screen (CSS) pixel in pattern units
 uniform float uTime, uBass, uMid, uTreb, uBeat, uSceneA, uSceneB, uMix, uRGB, uDuck, uVoiceY, uTint;
 uniform float uFracA, uFracB;   // fractal depth of each scene (0 = plain)
 uniform float uWipe;            // shape the next scene grows in through
@@ -460,7 +461,8 @@ vec3 spikeScene(vec2 p, int s, float t){
   gShape = base * (1.0 + sp * 0.9);
   float fw = fwidth(v) + 1e-5;
   float bw = smoothstep(-fw, fw, sin(TAU * v));
-  return vec3(mix(bw, 0.5, smoothstep(0.25, 0.5, fw)));
+  // too-fine teeth soften toward grey (fully only within 32 px of the middle, partly beyond)
+  return vec3(mix(bw, 0.5, smoothstep(0.25, 0.5, fw) * mix(1.0, 0.65, smoothstep(16.0 * uPx, 32.0 * uPx, r))));
 }
 float tri(float x){ return abs(fract(x) - 0.5) * 4.0 - 1.0; }      // triangle wave, -1..1
 float hardEdge(float v){ float fw = fwidth(v) + 1e-5; return mix(smoothstep(-fw, fw, v), 0.5, smoothstep(0.6, 1.2, fw)); }
@@ -713,7 +715,8 @@ vec3 emitScene(vec2 p, int id, float t){
     v = abs(v - sec);
   }
   if (EIN[id] > 0.5) v = 1.0 - v;
-  v = mix(v, vec3(0.5), smoothstep(0.3, 0.9, fwidth(lr * dens)));   // the far centre melts to grey, no aliasing
+  // the far centre melts to grey where the rings get too fine, but only within 32 px of the middle
+  v = mix(v, vec3(0.5), smoothstep(0.3, 0.9, fwidth(lr * dens)) * (1.0 - smoothstep(16.0 * uPx, 32.0 * uPx, r)));
   gShape = r / fr;
   v *= 0.9 + uBeat * 0.1;
   return v * 0.95;
@@ -745,17 +748,16 @@ vec2 vary(vec2 p){
   float tw = uVTwist * lr;
   p = mat2(cos(tw), -sin(tw), sin(tw), cos(tw)) * p;
   // on the beat the middle punches outward hardest, the edges only a little
-  return p * pow(r, uVDens - 1.0) * (1.0 - uBeat * (0.05 + 0.3 * exp(-r * 6.0)));
+  return p * pow(r, uVDens - 1.0) * (1.0 - uBeat * (0.05 + 0.1 * exp(-r * 6.0)));
 }
-// The middle opens into a black hole in the scene's own figure (d = gShape), with a thin
-// bright rim; it grows and shrinks within the scene, and every beat it pops wide open.
+// The middle: a tiny black hole in the scene's own figure (d = gShape) with a thin bright
+// rim, pulsing with the beat and the bass between 1 and 32 screen pixels across, never more.
 vec3 hole(vec3 c, float d){
-  // capped: the middle never gets big, even on a hard beat
-  float h = min(0.055, uVHole * (1.0 + uBeat * 0.7 + uBass * 0.15) + uBeat * uBeat * 0.025);
-  if (h < 0.002) return c;
-  float hw = fwidth(d) * 1.5;
+  float pulse = clamp(uVHole + uBeat * 0.75 + uBass * 0.25, 0.0, 1.0);
+  float h = uPx * (0.5 + 15.5 * pulse);              // radius: 0.5 to 16 px
+  float hw = max(fwidth(d), 1e-5);
   c = mix(c, vec3(0.0), smoothstep(h + hw, h - hw, d));
-  return mix(c, vec3(1.0), smoothstep(0.004 + hw, 0.0, abs(d - h)) * 0.9);
+  return mix(c, vec3(1.0), smoothstep(hw * 1.5, 0.0, abs(d - h)) * 0.8);
 }
 vec3 look(vec2 p0, float t){
   vec2 p = p0, q = vary(p0);
@@ -2053,6 +2055,7 @@ function drawOpArt(t, c, mixNow, dt) {
   const speed = base * life * (1 + opBass * 0.6) * (1 + opKick * 1.6) * (calm ? 0.35 : 1);
   opTime += dt * speed;
   gl.uniform2f(O.uRes, W, H);
+  gl.uniform1f(O.uPx, 1 / (canvas.clientHeight || H));
   gl.uniform1f(O.uTime, opTime);
   gl.uniform1f(O.uBass, opBass * c);
   gl.uniform1f(O.uMid, bands.midRel * c);
@@ -2105,7 +2108,7 @@ function opVary(now) {
   opVar.fold = pick([0, 0, 0, 1, 1, 2]);
   if (Math.random() < 0.3) opVar.inv = 1 - opVar.inv;
   opVar.mode = pick([0, 1, 1, 2, 2, 3, 4, 4, 5, 5]);
-  opVar.tHole = pick([0, 0, 0.012, 0.02, 0.028, 0.035]);    // the middle grows and shrinks, never too big
+  opVar.tHole = pick([0, 0.1, 0.2, 0.3, 0.4]);    // resting size of the middle (0 = 1 px, 1 = 32 px)
   // now and then the middle sets off on a slow trip and always comes back to the centre
   if (opVar.trip < 0 && Math.random() < 0.15) { opVar.trip = 0; opVar.tripDir = Math.random() * Math.PI * 2; }
   opVar.at = now;

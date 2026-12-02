@@ -908,10 +908,24 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
       const has = followed.has(p.id) || items.some((it) => it.id === p.id);
       const img = p.image ? `<img class="thumb" src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'thumb empty',textContent:'€'}))">` : `<div class="thumb empty" aria-hidden="true">€</div>`;
       return `<li>${img}<div class="nm"><a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.name || "Product " + p.id)}</a>
-        <span>${p.price != null ? "vanaf " + money(p.price) : "prijs nog onbekend"}</span></div>
+        <span data-pid="${p.id}">${p.priced ? priceText(p.price, p.shop) : `<span class="busy">prijs ophalen</span>`}</span></div>
         <button class="btn small follow" type="button" data-i="${i}" ${has ? "disabled" : ""}>${has ? "✓ In je lijst" : "+ Volgen"}</button></li>`;
     }).join("") + (list.length ? `<li class="close"><button class="btn small link" type="button" id="results-close">Sluiten</button></li>` : "");
     $("results").hidden = !list.length;
+    fetchPrices(list.filter((p) => !p.priced), searchSeq);
+  }
+  const priceText = (low, shop) => low != null ? `vanaf ${money(low)}${shop ? " bij " + esc(shop) : ""}` : "nu nergens leverbaar";
+  // One at a time, and only while these results are still shown (a new search stops it).
+  async function fetchPrices(list, seq) {
+    for (const p of list) {
+      if (seq !== searchSeq) return;
+      let html = "prijs onbekend";
+      try { const r = await api("price.php?id=" + p.id); html = r.error && r.low == null ? "prijs onbekend" : priceText(r.low, r.shop); }
+      catch { /* leave "prijs onbekend" */ }
+      if (seq !== searchSeq) return;
+      const el = $("results").querySelector(`[data-pid="${p.id}"]`);
+      if (el) el.innerHTML = html;
+    }
   }
   $("search-q").addEventListener("input", (e) => search(e.target.value));
   $("search-form").onsubmit = (e) => { e.preventDefault(); search($("search-q").value, true); };

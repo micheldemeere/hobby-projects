@@ -8,7 +8,8 @@ declare(strict_types=1);
 require __DIR__ . '/_tw.php';
 start_api();
 
-const SEARCH_FOR = 6 * 3600;
+const SEARCH_FOR = 6 * 3600;      // results are kept 6 hours
+const EMPTY_FOR = 15 * 60;        // "nothing found" only 15 minutes, so a hiccup at Tweakers doesn't stick
 const SEARCH_MAX = 24;
 
 $q = trim(preg_replace('/\s+/u', ' ', (string)($_GET['q'] ?? '')));
@@ -28,20 +29,20 @@ if ($ref = parse_product_ref($q)) {
     exit;
 }
 
-$file = data_dir('search') . '/' . hash('sha256', mb_strtolower($q)) . '.json';
+// v2: ignores what was saved before the search used Tweakers' search API (often wrongly empty).
+$file = data_dir('search') . '/v2-' . hash('sha256', mb_strtolower($q)) . '.json';
 $saved = read_json($file);
-if (!$debug && isset($saved['items']) && ($saved['at'] ?? 0) > time() - SEARCH_FOR) {
-    echo json_encode(['items' => $saved['items'], 'followed' => $followed], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+if (!$debug && isset($saved['items']) && ($saved['at'] ?? 0) > time() - ($saved['items'] ? SEARCH_FOR : EMPTY_FOR)) {
+    echo json_encode(['items' => with_prices($saved['items']), 'followed' => $followed], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
 
 $base = getenv('TWEAKERS_BASE') ?: 'https://tweakers.net';
 $k = rawurlencode($q);
-// Tweakers' search page holds no results itself: its script loads them separately. The addresses its script may
-// use are tried first (as the browser asks: an XMLHttpRequest for JSON), the page itself last, for debug=1.
+// Tweakers' search page holds no results itself: its script loads them from /ajax/zoeken/pricewatch/ (JSON with
+// "articles": id, name, thumbnail, link; no prices). Other addresses only in case that one changes.
 // (/pricewatch/zoeken/ answers servers with 418.)
 $tries = [
-    ["$base/xmlhttp/xmlHttp.php?application=tweakbase&type=search&action=pricewatch&keyword=$k&output=json", true],
     ["$base/ajax/zoeken/pricewatch/?keyword=$k", true],
     ["$base/ajax/zoeken/?keyword=$k&type=pricewatch", true],
     ["$base/zoeken/?keyword=$k&type=pricewatch", false],
@@ -58,9 +59,23 @@ foreach ($tries as [$url, $ajax]) {
     if ($found) { $items = array_slice($found, 0, SEARCH_MAX); break; }
 }
 if ($items || !$debug) write_json($file, ['at' => time(), 'items' => $items]);
-$out = ['items' => $items, 'followed' => $followed];
+$out = ['items' => with_prices($items), 'followed' => $followed];
 if ($debug) $out['debug'] = ['cookie' => tweakers_cookie() !== '', 'tries' => $log];
 echo json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | ($debug ? JSON_PRETTY_PRINT : 0));
+
+// Search results carry no prices: take them from saved product data where there is any, and remember the results,
+// so price.php may fetch the others for this account (and nothing else).
+function with_prices(array $items): array {
+    $seen = read_json(data_dir('tmp') . '/results-' . uid() . '.json');
+    foreach ($items as &$p) {
+        $c = read_json(cache_file((int)$p['id']));
+        if (isset($c['low']) && ($c['fetched'] ?? 0) > time() - FRESH_FOR) { $p['price'] = $c['low']; $p['shop'] = $c['shops'][0]['shop'] ?? ''; $p['priced'] = true; }
+        $seen[(string)$p['id']] = (string)$p['slug'];
+    }
+    unset($p);
+    write_json(data_dir('tmp') . '/results-' . uid() . '.json', array_slice($seen, -200, null, true));
+    return $items;
+}
 
 // Products on a search page (HTML, or JSON with HTML or links inside), in page order.
 function find_products(string $body): array {

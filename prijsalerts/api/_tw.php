@@ -426,6 +426,7 @@ function refresh_product(array $alert, bool $debug = false): array {
     $old = read_json(cache_file($id));
     $data['hist_synced'] = (int)($old['hist_synced'] ?? 0);
     $data['hist_v'] = (int)($old['hist_v'] ?? 0);
+    foreach (['official', 'official_checked', 'official_log'] as $k) if (isset($old[$k])) $data[$k] = $old[$k];
     $was = isset($old['low']) ? (float)$old['low'] : null;   // the lowest price before this fetch
     if ($data['error'] !== '' && !empty($old['low'])) {
         $data = array_merge($old, ['error' => $data['error'], 'failed' => time()]);
@@ -461,6 +462,17 @@ function refresh_product(array $alert, bool $debug = false): array {
         write_json(cache_file($id), $data);
     }
 
+    // Once (and again after a month): the maker's own product page, as Tweakers links to it.
+    // When that page shows a euro price, it is added to the followers' shop links.
+    if ($parsed && $data['error'] === '' && ($debug || ($data['official_checked'] ?? 0) < time() - 30 * 86400)) {
+        $slug0 = $parsed['url'] !== '' ? (parse_product_ref($parsed['url'])[1] ?? '') : $alert['slug'];
+        [$data['official'], $data['official_log']] = find_official($page['body'], $id, (string)$slug0);
+        $data['official_checked'] = time();
+        write_json(cache_file($id), $data);
+    }
+    if (($data['official'] ?? '') !== '') foreach ($followers as $uid => $a)
+        if (($a['official_seen'] ?? '') !== $data['official']) attach_official($uid, $id, $data['official']);
+
     // The first good fetch fills in the name and the full url when they were unknown.
     $slug = $parsed && $parsed['url'] !== '' ? (parse_product_ref($parsed['url'])[1] ?? '') : '';
     if ($parsed && $parsed['name'] !== '') foreach ($followers as $uid => $a) {
@@ -480,6 +492,7 @@ function refresh_product(array $alert, bool $debug = false): array {
         'title' => preg_match('~<title[^>]*>(.*?)</title>~is', $page['body'], $m) ? trim(html_entity_decode($m[1])) : '',
         'history' => $histLog,
         'chart_hints' => chart_hints($page['body']),
+        'official' => $data['official_log'] ?? null,
     ];
     return $data;
 }
@@ -805,6 +818,58 @@ function refresh_extra(string $url, bool $debug = false): array {
     return $d;
 }
 
+// ---------- the maker's own webshop ----------
+// Tweakers' specifications list a "Productpagina" (the maker's page for this product). Look for it on the
+// product page, then on the specifications page. Returns [url or '', what was tried].
+function find_official(string $html, int $id, string $slug): array {
+    $log = [];
+    $url = official_link($html);
+    $log[] = ['where' => 'productpagina', 'found' => $url];
+    if ($url === '' && $slug !== '') {
+        $base = getenv('TWEAKERS_BASE') ?: 'https://tweakers.net';
+        $specs = fetch_page("$base/pricewatch/$id/$slug/specificaties/");
+        $url = $specs['status'] === 200 ? official_link($specs['body']) : '';
+        $log[] = ['where' => 'specificaties', 'status' => $specs['status'], 'found' => $url,
+                  'labels' => preg_match_all('~(Productpagina|Product\s*pagina|Website|Fabrikant)[^<]{0,40}~i', $specs['body'], $m) ? array_slice(array_values(array_unique($m[0])), 0, 10) : []];
+    }
+    if ($url === '') return ['', $log];
+    $shop = refresh_extra($url);
+    $log[] = ['where' => 'webshop', 'url' => $url, 'price' => $shop['price'], 'error' => $shop['error']];
+    return [$shop['price'] !== null ? $url : '', $log];
+}
+
+// The external link next to a "Productpagina" label (also when Tweakers sends it through its own redirect).
+function official_link(string $html): string {
+    if (!preg_match_all('~>\s*(?:Productpagina|Product\s*pagina|Productpagina fabrikant|Website fabrikant|Fabrikantwebsite)\s*<(.{0,1500})~is', $html, $m)) return '';
+    foreach ($m[1] as $after) {
+        if (!preg_match_all('~href=["\']([^"\']+)["\']~i', $after, $hrefs)) continue;
+        foreach ($hrefs[1] as $href) {
+            $href = html_entity_decode($href, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            // a redirect through Tweakers: the real address is in the query string
+            if (preg_match('~^(https?:)?//([a-z0-9-]+\.)*tweakers\.net/~i', $href) || str_starts_with($href, '/')) {
+                parse_str((string)parse_url($href, PHP_URL_QUERY), $q);
+                $href = '';
+                foreach ($q as $v) if (is_string($v) && preg_match('~^https?://~i', $v)) { $href = $v; break; }
+            }
+            $url = $href !== '' ? clean_shop_url($href) : null;
+            if ($url !== null) return $url;
+        }
+    }
+    return '';
+}
+
+// Put the maker's shop in this account's shop links, once: removing it with × keeps it away.
+function attach_official(int $uid, int $id, string $url): void {
+    with_alerts($uid, function (array $list) use ($id, $url) {
+        foreach ($list['items'] as &$a) if ((int)$a['id'] === $id && ($a['official_seen'] ?? '') !== $url) {
+            $a['official_seen'] = $url;
+            $ex = $a['extra'] ?? [];
+            if (!in_array($url, $ex, true) && count($ex) < MAX_EXTRA) $a['extra'] = [...$ex, $url];
+        }
+        return $list;
+    });
+}
+
 // Refresh this alert's shop links that are an hour old.
 function refresh_extras(array $alert): void {
     foreach ($alert['extra'] ?? [] as $url) {
@@ -834,9 +899,10 @@ function view(array $alert, ?array $data = null): array {
         'stale'   => empty($data['fetched']) || $data['fetched'] < time() - FRESH_FOR,
         'history' => $history,
         // Own shop links with their prices; "best" is the lowest of Tweakers and these.
-        'extra'   => $extra = array_map(function ($u) {
+        'extra'   => $extra = array_map(function ($u) use ($data) {
             $c = read_json(extra_file($u));
-            return ['url' => $u, 'shop' => shop_label($u), 'price' => $c['price'] ?? null, 'fetched' => (int)($c['fetched'] ?? 0), 'error' => (string)($c['error'] ?? '')];
+            return ['url' => $u, 'shop' => shop_label($u), 'price' => $c['price'] ?? null, 'fetched' => (int)($c['fetched'] ?? 0), 'error' => (string)($c['error'] ?? ''),
+                    'official' => $u === ($data['official'] ?? '')];
         }, $alert['extra'] ?? []),
         'extra_stale' => (bool)array_filter($extra, fn($e) => $e['fetched'] < time() - FRESH_FOR),
     ];

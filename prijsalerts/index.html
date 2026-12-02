@@ -165,7 +165,7 @@ body.is-dragging { user-select: none; -webkit-user-select: none; }
 .shops .more { color: var(--muted); font-size: 13px; }
 .own-tag { font: 600 10px/1 var(--body); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); border: 1px solid currentColor; border-radius: 3px; padding: 2px 4px; vertical-align: 1px; }
 .own-list { list-style: none; margin: 2px 0 0; padding: 8px 0 0; border-top: 1px dashed var(--line); display: grid; gap: 2px; font-size: 13px; color: var(--muted); }
-.own-list::before { content: "Je eigen winkels"; font: 500 11px/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.own-list::before { content: "Andere winkels"; font: 500 11px/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
 .own-list li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .own-list a { color: var(--ink); }
 .own-list .btn { padding: 2px 6px; }
@@ -394,7 +394,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   // "low" becomes the lowest of Tweakers and your own shop links; "tw" keeps Tweakers' own (the history is Tweakers').
   function norm(it) {
     it.tw = it.low;
-    it.own = (it.extra || []).filter((e) => e.price != null).map((e) => ({ shop: e.shop, price: e.price, url: e.url, own: true }));
+    it.own = (it.extra || []).filter((e) => e.price != null).map((e) => ({ shop: e.shop, price: e.price, url: e.url, own: true, official: e.official }));
     for (const e of it.own) if (it.low == null || e.price < it.low) it.low = e.price;
     return it;
   }
@@ -504,12 +504,12 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     const top = all.slice(0, 3);
     const rest = it.count + it.own.length - top.length;
     const shops = top.length
-      ? `<ol class="shops" aria-label="Goedkoopste winkels">${top.map((s, i) => `<li><span class="rank">${i + 1}</span><span class="shop">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.shop)}</a>` : esc(s.shop)}${s.own ? ` <span class="own-tag">eigen link</span>` : ""}</span><span class="p num">${money(s.price)}</span></li>`).join("")}</ol>
+      ? `<ol class="shops" aria-label="Goedkoopste winkels">${top.map((s, i) => `<li><span class="rank">${i + 1}</span><span class="shop">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.shop)}</a>` : esc(s.shop)}${s.own ? ` <span class="own-tag">${s.official ? "officiële winkel" : "eigen link"}</span>` : ""}</span><span class="p num">${money(s.price)}</span></li>`).join("")}</ol>
          ${rest > 0 ? `<span class="shops more">en nog ${rest} andere ${rest === 1 ? "winkel" : "winkels"}</span>` : ""}`
       : loading ? `<ol class="shops"><li><span class="skel">Winkel wordt opgehaald</span></li></ol>` : "";
     // Your own shop links: price or what went wrong, and remove.
     const ownList = (it.extra || []).length
-      ? `<ul class="own-list" aria-label="Je eigen winkels">${it.extra.map((e) => `<li><a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.shop)}</a>
+      ? `<ul class="own-list" aria-label="Andere winkels">${it.extra.map((e) => `<li><a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.shop)}</a>${e.official ? ` <span class="own-tag">officieel</span>` : ""}
            ${e.price != null ? `<span class="num">${money(e.price)}</span>` : e.fetched ? `<span class="own-err">${esc(e.error || "geen prijs")}</span>` : `<span class="busy">ophalen</span>`}
            <button class="btn small link danger" type="button" data-act="shop-remove" data-url="${esc(e.url)}" aria-label="Verwijder ${esc(e.shop)}">×</button></li>`).join("")}</ul>`
       : "";

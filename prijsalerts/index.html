@@ -135,7 +135,7 @@ details.help ol { margin: 10px 0 0; padding-left: 1.3em; color: var(--muted); fo
 
 .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 14px;
-  grid-template-columns: 76px minmax(0, 1fr) auto; grid-template-areas: "img main price" "img chart chart" "img foot foot"; }
+  grid-template-columns: 76px minmax(0, 1fr) auto; grid-template-areas: "img main price" "img main chart" "img foot foot"; grid-template-rows: auto 1fr auto; }
 .card { position: relative; }
 .list:not(.no-drag) .card { cursor: grab; -webkit-touch-callout: none; }
 .list:not(.no-drag) .card :is(a, button, input, select, textarea, label) { cursor: pointer; }
@@ -184,12 +184,14 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
 .change.down { color: var(--good); }
 .change.up { color: var(--danger); }
 
-.chart { grid-area: chart; display: grid; gap: 4px; }
-.chart svg { width: 100%; height: 54px; display: block; overflow: visible; }
+.chart { grid-area: chart; display: grid; gap: 3px; width: 200px; justify-self: end; align-self: start; }
+.chart svg { width: 100%; height: 36px; display: block; overflow: visible; }
 .chart .line { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .chart .area { fill: color-mix(in srgb, var(--accent) 12%, transparent); }
 .chart .tgt { stroke: var(--good); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
-.chart .legend { display: flex; justify-content: space-between; gap: 10px; font: 11px/1.3 var(--mono); color: var(--muted); }
+.chart .legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; font: 10.5px/1.35 var(--mono); color: var(--muted); }
+.chart .legend .range { flex-basis: 100%; text-align: right; }
+.chart .legend .only { flex-basis: 100%; text-align: right; font-family: var(--body); font-size: 12px; }
 .chart .legend .t { color: var(--good); }
 
 .foot { grid-area: foot; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 13px; color: var(--muted); }
@@ -212,6 +214,8 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   .price .low { font-size: 24px; }
   .price .at { grid-column: 2; grid-row: 1; }
   .foot .when { flex-basis: 100%; }
+  .chart { width: 100%; justify-self: stretch; }
+  .chart .legend .range, .chart .legend .only { text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) {
   .card.settle { transition: none; }
@@ -445,7 +449,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   function sparkline(it) {
     const h = it.history;
     if (h.length < 2) {
-      return `<div class="chart"><div class="legend"><span>${h.length ? "Nog geen eerder prijsverloop gevonden; het bouwt zich vanaf vandaag op." : "Het prijsverloop verschijnt na de eerste meting."}</span></div></div>`;
+      return `<div class="chart"><div class="legend"><span class="only">${h.length ? "Nog geen eerder prijsverloop gevonden; het bouwt zich vanaf vandaag op." : "Het prijsverloop verschijnt na de eerste meting."}</span></div></div>`;
     }
     const prices = h.map((p) => p[1]);
     let lo = Math.min(...prices), hi = Math.max(...prices);
@@ -455,7 +459,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     if (hi === lo) { hi += 1; lo -= 1; }
     // x by date, so gaps (days without a measurement) show as gaps in time
     const d0 = Date.parse(h[0][0]), d1 = Date.parse(h[h.length - 1][0]);
-    const W = 600, H = 54, pad = 4;
+    const W = 200, H = 36, pad = 3;
     const x = (d) => ((Date.parse(d) - d0) / (d1 - d0 || 1)) * W;
     const y = (v) => pad + (1 - (v - lo) / (hi - lo)) * (H - pad * 2);
     let line = "";
@@ -473,7 +477,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
         ${showT ? `<line class="tgt" x1="0" x2="${W}" y1="${y(t)}" y2="${y(t)}"/>` : ""}
         <path class="line" d="${line}"/>
       </svg>
-      <div class="legend"><span>${fmtDay(h[0][0])}</span><span>laagst ${money(Math.min(...prices))} · hoogst ${money(Math.max(...prices))}${showT ? ` · <span class="t">- - doel</span>` : ""}</span><span>${fmtDay(h[h.length - 1][0])}</span></div>
+      <div class="legend"><span title="Eerste prijs op Tweakers">${fmtDay(h[0][0])}</span><span>${fmtDay(h[h.length - 1][0])}</span><span class="range">${money(Math.min(...prices))} – ${money(Math.max(...prices))}${showT ? ` · <span class="t">- - doel</span>` : ""}</span></div>
     </div>`;
   }
 

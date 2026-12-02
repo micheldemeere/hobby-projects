@@ -2,22 +2,24 @@
 
 A feedback-loop music visualizer in one HTML file (WebGL2), live at https://ai.micheldemeere.nl/visualizer/.
 
-It listens through the microphone: the page asks for access as soon as it opens. Browsers keep audio paused until the first click or key press, so the page says "Click anywhere to start" until then.
+It listens through the microphone. If you allowed it before, it starts right away; otherwise a **Turn on microphone** button asks first, so the browser's question comes when you expect it (asking on page load gets the question dismissed, and after a few dismissals browsers block it). If the microphone is blocked, the page shows the steps to allow it for your browser (Chrome, Edge, Safari or Firefox, plus the macOS privacy setting) and a **Try again** button.
 
 ## How it picks the visuals
 
 - **Smooth morphing**: every few beats the picture starts melting into the next visualization, taking about four beats to do it, so it never stands still. Warp, line style, symmetry and colour all crossfade.
 - **Mood**: over the last ~8 seconds the page measures beats per second, loudness and bass/treble balance, and reads the music as *chill*, *groove* or *intense* (shown in the control bar). Each mood has its own set: chill gets slow liquid shapes, groove gets spirals and mandalas, intense gets the 3D worlds (Tube, Hyperspace, Cube Field, Grid World).
-- **Vocals** take the foreground on their own layer over the music: a *voice wave* across the middle, five glowing, layered waves that swell with the loudness of the voice, ripple tighter and change colour with its pitch, with the real band-passed voice waveform as a sharp white line through them. A faint melody trace follows the sung pitch. While someone sings, the music steps back, most of all in a band behind the voice. Detection uses harmonic peakiness in 250–3500 Hz plus a harmonic-product pitch estimate above the kick drum; the *vocals* tag shows when it's sure.
+- **Vocals** (Psychedelic style only; in Op Art and Milkdrop all the sound drives the picture together) take the foreground on their own layer over the music: a *voice wave* across the middle, five glowing, layered waves that swell with the loudness of the voice, ripple tighter and change colour with its pitch, with the real band-passed voice waveform as a sharp white line through them. A faint melody trace follows the sung pitch. While someone sings, the music steps back, most of all in a band behind the voice. Detection uses harmonic peakiness in 250–3500 Hz plus a harmonic-product pitch estimate above the kick drum; the *vocals* tag shows when it's sure.
 - **Screen-filling music**: a slow plasma colour field feeds the feedback loop so the music always fills the screen, pulsing with the bass.
 
 ## Three styles
 
+When the music turns quiet every style slows right down, and when it stops the picture glides to a standstill (and wakes up as soon as sound returns).
+
 Pick one with the three style buttons at the top (Psychedelic, Op Art, Milkdrop) or cycle with the `O` key; the choice is remembered. A link can also pick it: `visualizer/#psychedelic`, `visualizer/#op` or `visualizer/#milkdrop`.
 
 - **Psychedelic**: the feedback-loop visuals below.
-- **Op Art**: fine, luminous lines over 3D shapes, drawn fresh each frame: Sphere (a lit, turning globe of lines), Terrain (rows of lines over a rolling landscape), Tunnel, Ripples (rings spreading over a plane), Folds (stripes draped over fabric), Vortex, Lens (a moire bent by a drifting glass bulge) and Ribbon. It moves slowly and smoothly: the bass is eased rather than punched, scenes melt over a few seconds, and the mood picks the scenes and the pace. Intense music adds a hair of RGB separation. The voice wave shows on top in every style.
-- **Milkdrop**: real Milkdrop presets, played by [Butterchurn](https://github.com/jberg/butterchurn) (an MIT-licensed WebGL port of Milkdrop) with its preset pack, loaded from jsDelivr the first time you pick this style. Presets blend into each other on the beat in a shuffled order; a click jumps to the next one. Milkdrop dims while someone sings so the voice wave stays in front.
+- **Op Art**: chromatic kaleidoscope stars in the spirit of “chromatic infinity” op art: nested star outlines of bold grey-white lines on black, flowing endlessly into the centre, each line edged with rainbow fringes that grow toward the edges, and a second star layer whose interference sweeps moiré across the picture. Variants: Chromatic Star, Bloom, Hex Star, Moire Star, Diamond, Twist, Exhale (flows outward) and Petal Flow; black-and-white Spike Rings, Spike Burst, Twin Rings and Spike Diamond (rings torn into jagged teeth that grow with the bass); Zigzag Spiral; chromatic Kaleido Tiles (white flowers on a honeycomb), Lace and Ray Burst; black-and-white Geo Kaleido and Geo Stencil (paper-cut stars, diamonds, rings and petals linked into one kaleidoscopic stencil); and Glow Tunnel (oval jagged rings glowing white, orange and green). Plus 30 black-and-white **emitter tunnels** that pour figures out of the centre: hexagons, stars, flowers, gears, spikes, lobes, crosses, waves, zigzag stars and polygons, as filled bands, thin or double lines or a checkerboard, some spiralling, some flowing inward, some morphing into a different figure with every ring, some folded into fractals (Hex Tunnel, Star Gate, Flower Well, Gear Drive, Spike Bloom, Lobe Vortex, Tri Cross, Wave Rings, Zigzag Star, Penta Dive, Tri Tunnel, Octa Gate, Fractal Star/Flower/Hex, Alternating, Morph Gate, Outward Bloom, Pulse Star, Spiral Hex/Star, Inverse Lobe, Checker Star, Gear Fractal, Spike Tunnel, Double Hex, Heptagram, Petal Storm, Mixed Gate, Deep Fractal). Every beat switches their mirror symmetry (for example 6 → 12 → 3), so the kaleidoscope keeps changing shape. The stars slowly breathe between sharp and round. The speed follows the music: its tempo sets the pace, every beat pushes the patterns forward, and a heavy bass adds more; the beat also widens the colour fringes. Scenes change every 4 beats and don't fade: the next one grows out of the centre inside a shape (a star, diamond, flower, circle or a set of rings) with a bright edge. All scenes are dealt like a shuffled deck (each once before any repeats), and about half of them are folded into a fractal: the plane is mirrored, shifted, turned and enlarged one to three times, so every shape reappears inside itself. 
+- **Milkdrop**: real Milkdrop presets, played by [Butterchurn](https://github.com/jberg/butterchurn) (an MIT-licensed WebGL port of Milkdrop) with its preset pack, loaded from jsDelivr the first time you pick this style. Presets blend into each other on the beat in a shuffled order; a click jumps to the next one. 
 
 ## Effects
 
@@ -31,7 +33,7 @@ Pick one with the three style buttons at the top (Psychedelic, Op Art, Milkdrop)
 ## Controls
 
 - **← Home** (top left) goes back to the home page
-- **Top bar**: Home, the microphone, the three styles and Fullscreen. **More ▾** holds next preset, auto-cycle, calm mode, the mood/vocals status and the keyboard shortcuts.
+- **Top bar**: Home, the three styles and Fullscreen. **More ▾** holds the microphone choice, next preset, auto-cycle, calm mode, the mood/vocals status and the keyboard shortcuts.
 - `O` cycles Psychedelic → Op Art → Milkdrop
 
 - **Click** anywhere on the picture: next visualization

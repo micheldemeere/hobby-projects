@@ -16,6 +16,11 @@ $age = time() - (int)($saved['fetched'] ?? 0);
 $due = $debug || $age > FRESH_FOR || (($_GET['force'] ?? '') === '1' && $age > FORCE_AFTER);
 
 $data = $due ? refresh_product($alert, $debug) : $saved;
+// A product someone else already follows: its maker's shop is known, so add it to this list too.
+if (($data['official'] ?? '') !== '' && ($alert['official_seen'] ?? '') !== $data['official']) {
+    attach_official(uid(), $id, $data['official']);
+    $alert = find_alert(uid(), $id) ?? $alert;
+}
 if ($debug) { $data['debug']['extra'] = array_map(fn($u) => refresh_extra($u, true), $alert['extra'] ?? []); }
 elseif ($due || ($_GET['force'] ?? '') === '1') refresh_extras($alert);   // own shop links, when an hour old
 else foreach ($alert['extra'] ?? [] as $u) if ((read_json(extra_file($u))['fetched'] ?? 0) < time() - FRESH_FOR) { refresh_extras($alert); break; }

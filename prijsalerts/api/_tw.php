@@ -243,7 +243,7 @@ function tweakers_cookie(): string {
 }
 
 // Fetch a Pricewatch page. Keeps at least a second between fetches, to be gentle on Tweakers.
-function fetch_page(string $url): array {
+function fetch_page(string $url, bool $ajax = false): array {
     $gate = data_dir('tmp') . '/last-fetch';
     $fp = fopen($gate, 'c+');
     flock($fp, LOCK_EX);
@@ -251,10 +251,11 @@ function fetch_page(string $url): array {
     $wait = $last + 1.2 - microtime(true);
     if ($wait > 0) usleep((int)($wait * 1e6));
 
-    $headers = [
-        'Accept: text/html,application/xhtml+xml',
+    $headers = $ajax ? ['Accept: application/json, text/javascript, */*; q=0.01', 'X-Requested-With: XMLHttpRequest', 'Referer: https://tweakers.net/zoeken/'] : [];
+    $headers = array_merge($headers, [
+        ...($ajax ? [] : ['Accept: text/html,application/xhtml+xml']),
         'Accept-Language: nl-NL,nl;q=0.9,en;q=0.6',
-    ];
+    ]);
     if (($c = tweakers_cookie()) !== '') $headers[] = 'Cookie: ' . $c;
     $ch = curl_init($url);
     curl_setopt_array($ch, [

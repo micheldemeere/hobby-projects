@@ -13,10 +13,10 @@ It listens through the microphone: the page asks for access as soon as it opens.
 
 ## Three styles
 
-Switch with the **Style** button in the bar or the `O` key; the choice is remembered. A link can also pick it: `visualizer/#psychedelic`, `visualizer/#op` or `visualizer/#milkdrop`.
+Pick one with the three style buttons at the top (Psychedelic, Op Art, Milkdrop) or cycle with the `O` key; the choice is remembered. A link can also pick it: `visualizer/#psychedelic`, `visualizer/#op` or `visualizer/#milkdrop`.
 
 - **Psychedelic**: the feedback-loop visuals below.
-- **Op Art**: crisp black-and-white optical illusions drawn fresh each frame: Spiral, Moire Rings, Bulge, Flower, Fluid, Tunnel, Moire Grid and Chevrons. The bass makes the pattern pulse, scenes melt into each other on the beat, the mood sets the speed and which scenes appear, and intense music adds RGB colour separation and now and then a colour wash. The voice wave shows on top in every style. High-contrast moving patterns can be intense to watch; calm mode slows them down.
+- **Op Art**: fine, luminous lines over 3D shapes, drawn fresh each frame: Sphere (a lit, turning globe of lines), Terrain (rows of lines over a rolling landscape), Tunnel, Ripples (rings spreading over a plane), Folds (stripes draped over fabric), Vortex, Lens (a moire bent by a drifting glass bulge) and Ribbon. It moves slowly and smoothly: the bass is eased rather than punched, scenes melt over a few seconds, and the mood picks the scenes and the pace. Intense music adds a hair of RGB separation. The voice wave shows on top in every style.
 - **Milkdrop**: real Milkdrop presets, played by [Butterchurn](https://github.com/jberg/butterchurn) (an MIT-licensed WebGL port of Milkdrop) with its preset pack, loaded from jsDelivr the first time you pick this style. Presets blend into each other on the beat in a shuffled order; a click jumps to the next one. Milkdrop dims while someone sings so the voice wave stays in front.
 
 ## Effects
@@ -31,7 +31,8 @@ Switch with the **Style** button in the bar or the `O` key; the choice is rememb
 ## Controls
 
 - **← Home** (top left) goes back to the home page
-- `O` or the **Style** button cycles Psychedelic → Op Art → Milkdrop
+- **Top bar**: Home, the microphone, the three styles and Fullscreen. **More ▾** holds next preset, auto-cycle, calm mode, the mood/vocals status and the keyboard shortcuts.
+- `O` cycles Psychedelic → Op Art → Milkdrop
 
 - **Click** anywhere on the picture: next visualization
 - `Space` / `→` next, `B` / `←` previous, `A` auto-cycle, `C` calm mode, `F` fullscreen, `H` hide controls

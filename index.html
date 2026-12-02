@@ -99,28 +99,13 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
           <canvas class="preview" id="preview" width="440" height="330" aria-hidden="true"></canvas>
           <div class="info">
             <h3>mDm@ Visualizer</h3>
-            <p>Een muziekvisualizer die luistert via je microfoon, in de geest van de oude mediaspelers: elk beeld is het vorige, ingezoomd, gedraaid en verkleurd, met nieuwe golflijnen erbovenop.</p>
+            <p>Een muziekvisualizer die luistert via je microfoon, in drie stijlen: Psychedelic, waarin elk beeld het vorige is, ingezoomd, gedraaid en verkleurd; Op Art, met fijne zwart-wit lijnen in 3D; en Milkdrop, met de echte presets uit de oude mediaspelers.</p>
             <ul class="tags">
               <li>WebGL2</li>
               <li>Web Audio</li>
               <li>Microfoon</li>
             </ul>
             <span class="go">Open de visualizer →</span>
-          </div>
-        </a>
-      </li>
-      <li>
-        <a class="project" href="visualizer/#op">
-          <canvas class="preview" id="preview-op" width="440" height="330" aria-hidden="true"></canvas>
-          <div class="info">
-            <h3>mDm@ Op Art</h3>
-            <p>De visualizer in zwart-wit: optische illusies die op de muziek bewegen, van hypnotiserende spiralen en moiré tot een dambordtunnel. Ze vloeien op de beat in elkaar over, en de stem verschijnt als golf ervoor.</p>
-            <ul class="tags">
-              <li>Optische illusies</li>
-              <li>WebGL2</li>
-              <li>Microfoon</li>
-            </ul>
-            <span class="go">Open Op Art →</span>
           </div>
         </a>
       </li>
@@ -166,7 +151,8 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
 (() => {
   document.getElementById("year").textContent = new Date().getFullYear();
 
-  // A tiny 2D take on the visualizer's feedback loop as the project's preview.
+  // The preview takes turns showing the visualizer's three styles:
+  // Psychedelic, Op Art and Milkdrop, each for a few seconds.
   const c = document.getElementById("preview");
   const x = c.getContext("2d");
   if (!x) return;
@@ -174,17 +160,17 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   x.fillStyle = "#07060c"; x.fillRect(0, 0, W, H);
 
-  function frame(t) {
-    t /= 1000;
-    // feedback: redraw the last frame slightly zoomed and rotated, then fade it
+  function feedback(rot, zoom, alpha, fade) {
     x.save();
-    x.globalAlpha = 0.94;
-    x.translate(cx, cy); x.rotate(0.012); x.scale(1.025, 1.025); x.translate(-cx, -cy);
+    x.globalAlpha = alpha;
+    x.translate(cx, cy); x.rotate(rot); x.scale(zoom, zoom); x.translate(-cx, -cy);
     x.drawImage(c, 0, 0);
     x.restore();
-    x.fillStyle = "rgba(7, 6, 12, 0.10)"; x.fillRect(0, 0, W, H);
-
-    // fresh waveform ring
+    x.fillStyle = `rgba(7, 6, 12, ${fade})`; x.fillRect(0, 0, W, H);
+  }
+  // Psychedelic: a feedback loop with a waveform ring burned in each frame.
+  function psychedelic(t) {
+    feedback(0.012, 1.025, 0.94, 0.10);
     x.globalCompositeOperation = "lighter";
     x.lineWidth = 2;
     for (let j = 0; j < 2; j++) {
@@ -200,40 +186,62 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       x.stroke();
     }
     x.globalCompositeOperation = "source-over";
+  }
+  // Op Art: fine white lines, a lit globe turning over a field of lines.
+  function opArt(t) {
+    x.fillStyle = "#000"; x.fillRect(0, 0, W, H);
+    x.strokeStyle = "rgba(255,255,255,0.22)"; x.lineWidth = 1;
+    for (let y = 4; y < H; y += 7) {
+      x.beginPath();
+      for (let px = 0; px <= W; px += 8) { const yy = y + Math.sin(px * 0.02 + t * 0.6) * 2; px ? x.lineTo(px, yy) : x.moveTo(px, yy); }
+      x.stroke();
+    }
+    const R = 92;
+    x.save();
+    x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.clip();
+    x.fillStyle = "#000"; x.fillRect(cx - R, cy - R, R * 2, R * 2);
+    const n = 26, off = (t * 0.25) % 1;
+    for (let k = 0; k < n; k++) {
+      const phi = ((k + off) / n - 0.5) * Math.PI;            // latitude from pole to pole
+      const yy = cy + Math.sin(phi) * R, half = Math.cos(phi) * R;
+      x.strokeStyle = "#fff"; x.lineWidth = 1.4 + Math.cos(phi) * 2.2;
+      x.beginPath(); x.moveTo(cx - half, yy); x.lineTo(cx + half, yy); x.stroke();
+    }
+    const g = x.createRadialGradient(cx - R * 0.4, cy - R * 0.4, R * 0.1, cx, cy, R * 1.05);
+    g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(0.6, "rgba(0,0,0,0.1)"); g.addColorStop(1, "rgba(0,0,0,0.6)");
+    x.fillStyle = g; x.fillRect(cx - R, cy - R, R * 2, R * 2);
+    x.restore();
+  }
+  // Milkdrop: soft glowing blobs orbiting inside a zooming, swirling feedback loop.
+  function milkdrop(t) {
+    feedback(-0.025, 1.035, 0.95, 0.04);
+    x.globalCompositeOperation = "lighter";
+    for (let j = 0; j < 3; j++) {
+      const a = t * (0.9 + j * 0.35) + j * 2.1;
+      const px = cx + Math.cos(a) * 70 * (1 + 0.3 * Math.sin(t + j)), py = cy + Math.sin(a * 1.3) * 55;
+      const g = x.createRadialGradient(px, py, 0, px, py, 34);
+      g.addColorStop(0, `hsla(${(t * 30 + j * 120) % 360} 100% 65% / 0.55)`);
+      g.addColorStop(1, `hsla(${(t * 30 + j * 120) % 360} 100% 50% / 0)`);
+      x.fillStyle = g; x.fillRect(px - 34, py - 34, 68, 68);
+    }
+    x.globalCompositeOperation = "source-over";
+  }
+
+  const styles = [psychedelic, opArt, milkdrop], SPAN = 4.5;
+  let shown = -1;
+  function frame(t) {
+    t /= 1000;
+    const i = Math.floor(t / SPAN) % styles.length;
+    if (i !== shown) { shown = i; x.fillStyle = "#07060c"; x.fillRect(0, 0, W, H); }
+    styles[i](t);
+    const into = (t % SPAN) / 0.5;                              // fade in from black
+    if (into < 1) { x.fillStyle = `rgba(7, 6, 12, ${1 - into})`; x.fillRect(0, 0, W, H); }
     if (!still) requestAnimationFrame(frame);
   }
   if (still) { for (let i = 0; i < 40; i++) frame(2000 + i * 16); }
   else requestAnimationFrame(frame);
 })();
 
-(() => {
-  // Op Art preview: a black-and-white hypnotic spiral, drawn per pixel at half size.
-  const c = document.getElementById("preview-op");
-  const x = c && c.getContext("2d");
-  if (!x) return;
-  const w = c.width / 2, h = c.height / 2;
-  const buf = document.createElement("canvas"); buf.width = w; buf.height = h;
-  const bx = buf.getContext("2d"), img = bx.createImageData(w, h), d = img.data;
-  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  function frame(t) {
-    t /= 1000;
-    const pulse = 1 - 0.06 * Math.pow(Math.max(0, Math.sin(t * 4.1)), 8);
-    for (let j = 0, i = 0; j < h; j++) {
-      for (let k = 0; k < w; k++, i += 4) {
-        const px = (k - w / 2) / h * pulse, py = (j - h / 2) / h * pulse;
-        const r = Math.hypot(px, py), a = Math.atan2(py, px);
-        const v = Math.sin(6 * a + 22 * Math.log(r + 1e-3) - t * 4) > 0 ? 245 : 8;
-        d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
-      }
-    }
-    bx.putImageData(img, 0, 0);
-    x.imageSmoothingEnabled = true;
-    x.drawImage(buf, 0, 0, c.width, c.height);
-    if (!still) requestAnimationFrame(frame);
-  }
-  frame(still ? 2000 : 0);
-  if (!still) requestAnimationFrame(frame);
-})();
 (() => {
   // Streaming preview: a wall of coloured tiles that slowly drifts, one lighting up at a time.
   const c = document.getElementById("preview-stream");

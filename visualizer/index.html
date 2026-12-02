@@ -103,6 +103,8 @@ body.ui-on .hud > * { pointer-events: auto; }
 .keys-list { margin: 0; font-size: 10.5px; line-height: 1.9; color: var(--dim); }
 .keys-list kbd { font: inherit; color: var(--ink); border: 1px solid var(--edge); padding: 1px 4px; border-radius: 2px; }
 
+.more-panel .dev { min-width: 0; }
+.more-panel .dev select { flex: 1; min-width: 0; max-width: none; }
 .hud .dev { display: flex; align-items: center; gap: 6px; padding-left: 8px;
   background: var(--glass); border: 1px solid var(--edge); border-radius: 3px; backdrop-filter: blur(6px); }
 .hud .dev:hover { border-color: var(--cool); }
@@ -127,11 +129,6 @@ body.ui-on .hud > * { pointer-events: auto; }
 <div class="hud" id="hud">
   <a class="home" href="../" aria-label="Back to the home page">← Home</a>
   <span class="brand">mDm@ Visualizer</span>
-  <label class="dev" id="devWrap" hidden title="Microphone">
-    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0v-4A2.5 2.5 0 0 0 8 1zM3.5 7a.75.75 0 0 1 .75.75 3.75 3.75 0 0 0 7.5 0 .75.75 0 0 1 1.5 0 5.25 5.25 0 0 1-4.5 5.2V14.5h2a.75.75 0 0 1 0 1.5h-5.5a.75.75 0 0 1 0-1.5h2v-1.55a5.25 5.25 0 0 1-4.5-5.2A.75.75 0 0 1 3.5 7z"/></svg>
-    <span class="vh">Microphone</span>
-    <select id="devSel"></select>
-  </label>
   <div class="styles" role="group" aria-label="Style">
     <button type="button" data-style="psy" aria-pressed="false">Psychedelic</button>
     <button type="button" data-style="op" aria-pressed="false">Op Art</button>
@@ -141,6 +138,11 @@ body.ui-on .hud > * { pointer-events: auto; }
   <div class="more">
     <button id="bMore" type="button" aria-expanded="false" aria-controls="morePanel">More ▾</button>
     <div class="more-panel" id="morePanel" hidden>
+      <label class="dev" id="devWrap" hidden title="Microphone">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0v-4A2.5 2.5 0 0 0 8 1zM3.5 7a.75.75 0 0 1 .75.75 3.75 3.75 0 0 0 7.5 0 .75.75 0 0 1 1.5 0 5.25 5.25 0 0 1-4.5 5.2V14.5h2a.75.75 0 0 1 0 1.5h-5.5a.75.75 0 0 1 0-1.5h2v-1.55a5.25 5.25 0 0 1-4.5-5.2A.75.75 0 0 1 3.5 7z"/></svg>
+        <span class="vh">Microphone</span>
+        <select id="devSel"></select>
+      </label>
       <button id="bNext" type="button">Next preset</button>
       <button id="bAuto" type="button" aria-pressed="true">Auto-cycle</button>
       <button id="bCalm" type="button" aria-pressed="false">Calm mode</button>

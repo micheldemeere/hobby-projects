@@ -31,7 +31,7 @@ Pick one with the three style buttons at the top (Psychedelic, Op Art, Milkdrop)
 ## Controls
 
 - **← Home** (top left) goes back to the home page
-- **Top bar**: Home, the microphone, the three styles and Fullscreen. **More ▾** holds next preset, auto-cycle, calm mode, the mood/vocals status and the keyboard shortcuts.
+- **Top bar**: Home, the three styles and Fullscreen. **More ▾** holds the microphone choice, next preset, auto-cycle, calm mode, the mood/vocals status and the keyboard shortcuts.
 - `O` cycles Psychedelic → Op Art → Milkdrop
 
 - **Click** anywhere on the picture: next visualization

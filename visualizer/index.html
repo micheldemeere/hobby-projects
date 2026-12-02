@@ -407,6 +407,9 @@ uniform float uTime, uBass, uMid, uTreb, uBeat, uSceneA, uSceneB, uMix, uRGB, uD
 uniform float uFracA, uFracB;   // fractal depth of each scene (0 = plain)
 uniform float uWipe;            // shape the next scene grows in through
 uniform float uBeats;           // beat counter: the emitter scenes switch mirror shape on it
+// variations within a scene: spiral twist, ring density, extra fractal folds, inverted, hole size
+uniform float uVTwist, uVDens, uVFold, uVInv, uVHole;
+uniform vec2 uVCenter;          // where the middle is (now and then it wanders with the music)
 const float TAU = 6.2831853;
 // Op art in the spirit of "chromatic infinity" kaleidoscopes: nested star outlines of thin
 // grey-white stripes on black, flowing endlessly into the centre, each stripe edged with
@@ -719,11 +722,25 @@ float wipeD(vec2 p, int w){
   if (w == 3) return r * (1.0 - 0.3 * abs(cos(a * 3.0))) * 0.9;             // six-petal flower
   return r;                                                                 // rings (handled below)
 }
-vec3 look(vec2 p, float t){
-  if (uMix >= 1.0) return scene(fractalFold(p, uFracB, t), int(uSceneB + 0.5), t);
-  vec3 a = scene(fractalFold(p, uFracA, t), int(uSceneA + 0.5), t);
+// Variations within a scene, picked anew every few bars: twist the tunnel into a spiral,
+// pack its rings tighter or looser (r -> r^d keeps the centre), punch in on the beat,
+// and sometimes fold in extra fractal layers.
+vec2 vary(vec2 p){
+  float r = length(p) + 1e-4;
+  // a hole in the middle: the tunnel starts at its rim instead of at a point
+  float h = uVHole * (1.0 + uBeat * 0.35 + uBass * 0.25);
+  p *= max(r - h * 0.85, 1e-4) / r; r = length(p) + 1e-4;
+  float lr = log(r);
+  float tw = uVTwist * lr;
+  p = mat2(cos(tw), -sin(tw), sin(tw), cos(tw)) * p;
+  return p * pow(r, uVDens - 1.0) * (1.0 - uBeat * 0.06);
+}
+vec3 look(vec2 p0, float t){
+  vec2 p = p0, q = vary(p0);
+  if (uMix >= 1.0) return scene(fractalFold(q, min(3.0, uFracB + uVFold), t), int(uSceneB + 0.5), t);
+  vec3 a = scene(fractalFold(q, min(3.0, uFracA + uVFold), t), int(uSceneA + 0.5), t);
   if (uMix <= 0.0) return a;
-  vec3 b = scene(fractalFold(p, uFracB, t), int(uSceneB + 0.5), t);
+  vec3 b = scene(fractalFold(q, min(3.0, uFracB + uVFold), t), int(uSceneB + 0.5), t);
   // The new scene is born deep in the centre of the tunnel and grows outward at the speed of
   // the tunnel (exponentially), so for a while the new shape fills the inner layers while
   // the old one still surrounds it, until it reaches the edges.
@@ -766,8 +783,15 @@ vec3 look(vec2 p, float t){
   return c;
 }
 void main(){
-  vec2 p = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
+  vec2 p = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0) - uVCenter;
   vec3 c = look(p, uTime);
+  // the hole: black, with a thin bright rim, breathing with the bass and the beat
+  float h = uVHole * (1.0 + uBeat * 0.35 + uBass * 0.25), rr = length(p), hw = fwidth(rr) * 1.5;
+  if (h > 0.002) {
+    c = mix(c, vec3(0.0), smoothstep(h + hw, h - hw, rr));
+    c = mix(c, vec3(1.0), smoothstep(0.006 + hw, 0.002, abs(rr - h)) * 0.9);
+  }
+  c = mix(c, vec3(0.95) - c, uVInv);                 // now and then the whole picture flips black <-> white
   vec3 tint = 0.55 + 0.45 * cos(TAU * (vec3(0.0, 0.33, 0.67) + uTime * 0.02 + length(p) * 0.5));
   c = mix(c, c * tint * 1.25, uTint);
   float band = exp(-pow((vUv.y - uVoiceY) / 0.2, 2.0));
@@ -1059,7 +1083,7 @@ function analyse(now) {
   }
   bands.beat *= 0.86;
   bands.loud += ((b + m + t) / 3 - bands.loud) * 0.03;   // absolute loudness, ~0.5 s memory
-  if (bands.bassRel > 1.28 && b > 0.18 && now - lastBeat > 280) {
+  if (bands.bassRel > 1.28 && b > 0.06 && now - lastBeat > 280) {
     lastBeat = now; bands.beat = 1; onBeat(now);
   }
   trackMood(now, b, m, t);
@@ -1414,6 +1438,7 @@ function onBeat(now) {
   if (gap > 0.25 && gap < 1.5) beatGap += (gap - beatGap) * 0.2;
   lastBeatAt = now;
   beatCount++;
+  if (style === "op" && beatCount % 8 === 0) opVary(now);
   beatTimes.push(now);
   beatsSincePreset++;
   const every = calm ? 16 : 8;   // a new scene every 8 beats
@@ -1983,9 +2008,10 @@ function drawOpArt(t, c, mixNow, dt) {
   const now = performance.now();
   const hasBeat = now - lastBeatAt < 3000;
   const tempo = hasBeat ? 1 / Math.max(0.3, beatGap) : 0;            // beats per second (2 = 120 BPM)
-  const base = hasBeat ? 0.9 + tempo * 1.6
-             : mood === "intense" ? 4.0 : mood === "groove" ? 2.8 : 1.6;
-  opKick = Math.max(opKick * Math.pow(0.02, dt), bands.beat);        // a beat jumps to 1, then decays fast
+  const base = hasBeat ? 0.9 + tempo * 1.6 : 3.2;
+  // Every beat kicks; without clear beats any sudden jump in the sound (all bands) kicks too.
+  const onset = Math.max(0, (bands.bassRel + bands.midRel + bands.trebRel) / 3 - 1.12) * 2.5;
+  opKick = Math.max(opKick * Math.pow(0.02, dt), bands.beat, Math.min(1, onset));
   opBass += (Math.max(0, bands.bassRel - 0.8) - opBass) * Math.min(1, dt * 4);
   const speed = base * life * (1 + opBass * 0.6) * (1 + opKick * 1.6) * (calm ? 0.35 : 1);
   opTime += dt * speed;
@@ -2002,6 +2028,30 @@ function drawOpArt(t, c, mixNow, dt) {
   gl.uniform1f(O.uWipe, morph.to.opWipe ?? 1);
   if (!hasBeat && life > 0.3 && now - lastSymAt > 6000) { beatCount++; lastSymAt = now; }   // no beat: turn on a timer
   gl.uniform1f(O.uBeats, beatCount);
+  // in-scene variations: a new set every 8 beats (or every ~5 s without a beat)
+  if (!hasBeat && life > 0.3 && now - opVar.at > 5000) opVary(now);
+  const ek = Math.min(1, dt * 1.5);
+  opVar.twist += (opVar.tTwist - opVar.twist) * ek;
+  opVar.dens += (opVar.tDens - opVar.dens) * ek;
+  gl.uniform1f(O.uVTwist, opVar.twist);
+  gl.uniform1f(O.uVDens, opVar.dens);
+  gl.uniform1f(O.uVFold, opVar.fold);
+  gl.uniform1f(O.uVInv, opVar.inv);
+  opVar.hole += (opVar.tHole - opVar.hole) * Math.min(1, dt * 0.8);
+  gl.uniform1f(O.uVHole, opVar.hole);
+  // The trip: ~40 s out and back along a gently curving path, swaying a little with the bass.
+  // sin(pi * phase) starts and ends at zero, so the middle always returns home.
+  let cx = 0, cy = 0;
+  if (opVar.trip >= 0) {
+    opVar.trip += dt * life / 40;
+    if (opVar.trip >= 1) opVar.trip = -1;
+    else {
+      const out = Math.sin(Math.PI * opVar.trip) * (0.2 + opBass * 0.05);
+      const dir = opVar.tripDir + Math.sin(opVar.trip * Math.PI * 2) * 0.9;
+      cx = out * Math.cos(dir) * Math.min(1.4, W / H); cy = out * Math.sin(dir);
+    }
+  }
+  gl.uniform2f(O.uVCenter, cx, cy);
   gl.uniform1f(O.uMix, mixNow);
   gl.uniform1f(O.uRGB, ease(morph.from.opRGB || 0, morph.to.opRGB || 0, mixNow) * (calm ? 0.3 : 1));
   gl.uniform1f(O.uTint, ease(morph.from.opTint || 0, morph.to.opTint || 0, mixNow));
@@ -2010,7 +2060,18 @@ function drawOpArt(t, c, mixNow, dt) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 let opTime = 0, opBass = 0, opKick = 0;
-let life = 1, psyTime = 0, lastSymAt = 0;
+const opVar = { twist: 0, tTwist: 0, dens: 1, tDens: 1, fold: 0, inv: 0, at: 0, hole: 0, tHole: 0, trip: -1, tripDir: 0 };
+function opVary(now) {
+  opVar.tTwist = pick([0, 0, 0.5, -0.5, 1.3, -1.3]);
+  opVar.tDens = pick([0.6, 0.8, 1, 1, 1.4, 1.9]);
+  opVar.fold = pick([0, 0, 0, 1, 1, 2]);
+  if (Math.random() < 0.3) opVar.inv = 1 - opVar.inv;
+  opVar.tHole = pick([0, 0, 0.04, 0.08, 0.14, 0.22]);       // the middle grows and shrinks
+  // now and then the middle sets off on a slow trip and always comes back to the centre
+  if (opVar.trip < 0 && Math.random() < 0.15) { opVar.trip = 0; opVar.tripDir = Math.random() * Math.PI * 2; }
+  opVar.at = now;
+}
+let life = 1, psyTime = 0, lastSymAt = 0, loudRef = 0.05;
 function updateMeters() {
   meterBars[0].style.height = 2 + Math.min(24, bands.bass * 34) + "px";
   meterBars[1].style.height = 2 + Math.min(24, bands.mid * 44) + "px";
@@ -2026,8 +2087,13 @@ function frame(now) {
   const mixNow = morphMix(now);
   // "life": 1 while music plays, gliding to 0 (standing still) when it goes quiet or stops.
   // Quiet music slows everything right down; silence freezes it. Wakes up fast when sound returns.
-  const loud = Math.min(1, Math.max(0, (bands.loud - 0.02) / 0.08));
-  const lifeTarget = !hasAudio ? 0.6 : now - lastBeatAt < 3000 ? 0.35 + 0.65 * loud : 0.6 * loud * loud;
+  // Silence is an absolute floor; "quiet" is relative to how loud the music has been lately
+  // (a slow reference that jumps up to peaks and sinks over ~40 s), so a far-away mic or a
+  // lost beat doesn't slow things down: only real quiet passages and silence do.
+  loudRef = Math.max(bands.loud, loudRef - loudRef * dt / 40);
+  const gate = Math.min(1, Math.max(0, (bands.loud - 0.012) / 0.025));
+  const rel = Math.min(1, bands.loud / Math.max(0.02, loudRef) * 1.6);
+  const lifeTarget = !hasAudio ? 0.6 : gate * (0.3 + 0.7 * rel * rel);
   life += (lifeTarget - life) * Math.min(1, dt * (lifeTarget < life ? 1 : 3));
   if (life < 0.003) life = lifeTarget < 0.003 ? 0 : life;
   psyTime += dt * life;

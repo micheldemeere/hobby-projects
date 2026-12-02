@@ -427,8 +427,104 @@ float stripe(float v, float soft){
   float m = smoothstep(0.56 - w, 0.56 + w, s);
   return mix(m, 0.3, smoothstep(0.22, 0.48, fw));
 }
+// Spiky rings: hard black-and-white rings whose edges are torn into jagged spikes, like a
+// waveform wrapped round a circle. Each ring carries its own spike pattern outward with it.
+float hash1(float x){ return fract(sin(x * 127.1) * 43758.5453); }
+float vnoise(float x){ float i = floor(x), f = fract(x); return mix(hash1(i), hash1(i + 1.0), f * f * (3.0 - 2.0 * f)); }
+vec3 spikeScene(vec2 p, int s, float t){
+  float r = length(p), a = atan(p.y, p.x);
+  float af = abs(mod(a, TAU * 0.25) - TAU * 0.125) / (TAU * 0.125);   // mirrored four ways, 0..1
+  float base = r;
+  if (s == 10) { vec2 f = vec2(0.0, 0.14); base = sqrt(length(p - f) * length(p + f)); }   // Twin Rings: two centres
+  else if (s == 11) { base = (abs(p.x) + abs(p.y)) * 0.75; }                             // Spike Diamond
+  float freq = 7.0, speed = 1.1;
+  float v0 = base * freq - t * speed;
+  float ring = floor(v0 + 0.25);                       // which ring (changes in the middle of a black band)
+  // sharp triangular teeth of random height, at two sizes
+  float cells = s == 9 ? 6.0 : 9.0;                    // teeth per eighth of a turn
+  float x = af * cells;
+  float tooth = (1.0 - abs(fract(x) * 2.0 - 1.0)) * (0.35 + 0.65 * hash1(floor(x) + ring * 17.3));
+  float fine = (1.0 - abs(fract(x * 2.6) * 2.0 - 1.0)) * hash1(floor(x * 2.6) + ring * 5.1);
+  float sp = pow(tooth, 1.8) * 0.85 + pow(fine, 2.0) * 0.2;
+  float amp = (s == 9 ? 0.7 : 0.45) * (1.0 + uBass * 1.2 + uBeat * 0.8);
+  if (s == 9) amp *= 0.6 + 0.6 / (r * 4.0 + 0.5);    // Spike Burst: spikier toward the centre
+  float v = v0 + (sp - 0.25) * amp;
+  float fw = fwidth(v) + 1e-5;
+  float bw = smoothstep(-fw, fw, sin(TAU * v));
+  return vec3(mix(bw, 0.5, smoothstep(0.25, 0.5, fw)));
+}
+float tri(float x){ return abs(fract(x) - 0.5) * 4.0 - 1.0; }      // triangle wave, -1..1
+float hardEdge(float v){ float fw = fwidth(v) + 1e-5; return mix(smoothstep(-fw, fw, v), 0.5, smoothstep(0.6, 1.2, fw)); }
+
+// Zigzag Spiral: black-and-white spiral arms made of zigzag stripes, turning inward.
+vec3 zigzagSpiral(vec2 p, float t){
+  float r = length(p), a = atan(p.y, p.x), lr = log(r + 1e-4);
+  float along = a * 24.0 / TAU + lr * 3.0;                         // runs along each arm (24: whole turns)
+  float v = lr * 5.0 + a * 2.0 / TAU - t * 0.6 + tri(along) * (0.16 + uBass * 0.08);
+  return vec3(hardEdge(sin(TAU * v)));
+}
+// Kaleido Tiles: white six-petal flowers on a honeycomb, with rainbow fringes.
+vec2 hexLocal(vec2 p){
+  const vec2 h = vec2(1.0, 1.7320508);
+  vec2 a = mod(p, h) - h * 0.5, b = mod(p - h * 0.5, h) - h * 0.5;
+  return dot(a, a) < dot(b, b) ? a : b;
+}
+float flower(vec2 p, float t){
+  vec2 q = hexLocal(p);
+  float r = length(q), a = atan(q.y, q.x);
+  // round petals filling the cell, a dark heart with a small turning star in it,
+  // and little white stars where three cells meet
+  float petal = r * (1.0 - 0.22 * pow(abs(cos(a * 3.0 + t * 0.2)), 0.6));
+  float w = smoothstep(0.37, 0.34, petal) - smoothstep(0.14, 0.11, r);
+  float star = r * (1.0 + 0.9 * pow(abs(cos(a * 3.0 - t * 0.5)), 4.0));
+  w += smoothstep(0.1, 0.08, star);
+  vec2 corner = hexLocal(p + vec2(0.5, 0.2886751));
+  float cs = length(corner) * (1.0 + 0.8 * pow(abs(cos(atan(corner.y, corner.x) * 3.0)), 4.0));
+  w += smoothstep(0.12, 0.09, cs);
+  return clamp(w, 0.0, 1.0);
+}
+vec3 kaleidoTiles(vec2 p, float t){
+  p = mat2(cos(t * 0.03), -sin(t * 0.03), sin(t * 0.03), cos(t * 0.03)) * p * (3.4 - uBass * 0.2) + vec2(0.0, t * 0.08);
+  float k = 0.012 + uBeat * 0.02;
+  return vec3(flower(p * (1.0 + k), t), flower(p, t), flower(p * (1.0 - k), t));
+}
+// Lace: organic lace in a ten-fold kaleidoscope, flowing outward, with rainbow fringes.
+float lace(vec2 p, float t){
+  float r = length(p), a = atan(p.y, p.x);
+  float seg = TAU / 10.0;
+  float af = abs(mod(a, seg) - seg * 0.5);
+  vec2 q = vec2(r, af * r) * 14.0;
+  float f = sin(q.x * 2.2 - t * 1.6) + sin(q.y * 5.0 + q.x * 0.8 - t) + sin(length(q - vec2(3.0, 0.5)) * 3.0 - t * 1.2) + sin(q.y * 9.0 - q.x * 1.5);
+  float m = smoothstep(-0.35, -0.15, f) - smoothstep(0.75, 0.95, f);   // a wide band of the field: dense lace
+  return m * smoothstep(0.01, 0.06, r);
+}
+vec3 laceScene(vec2 p, float t){
+  float k = 0.018 + uBeat * 0.02;
+  return vec3(lace(p * (1.0 + k), t), lace(p, t), lace(p * (1.0 - k), t)) * 0.95;
+}
+// Ray Burst: rainbow rays bursting from a glowing ring that pulses with the bass.
+vec3 rayBurst(vec2 p, float t){
+  float r = length(p), a = atan(p.y, p.x);
+  vec3 c;
+  for (int k = 0; k < 3; k++) {
+    float off = (float(k) - 1.0) * 0.03;
+    float aa = a + off;
+    float jitter = vnoise(aa * 4.0 + t * 0.4) * 0.6;
+    float rays = pow(abs(cos(aa * 12.0 + jitter)), 5.0);
+    float pulse = 0.55 + 0.45 * sin(r * 18.0 - t * 4.0 + float(k) * 0.4);
+    float ringR = 0.08 * (1.0 + uBass * 0.5 + uBeat * 0.3) * (1.0 + float(k - 1) * 0.06);
+    float ring = exp(-pow((r - ringR) / 0.018, 2.0));
+    c[k] = rays * pulse * smoothstep(0.03, 0.22, r) * (1.1 - r * 0.6) + ring * 1.2 + exp(-r * 30.0) * 0.5;
+  }
+  return clamp(c, 0.0, 1.0);
+}
 // One scene: returns the colour (each channel a hair out of phase for the rainbow fringes).
 vec3 scene(vec2 p, int s, float t){
+  if (s == 12) return zigzagSpiral(p, t);
+  if (s == 13) return kaleidoTiles(p, t);
+  if (s == 14) return laceScene(p, t);
+  if (s == 15) return rayBurst(p, t);
+  if (s >= 8) return spikeScene(p, s, t);
   float n = 8.0, sharp = 1.2, curve = 1.0, freq = 10.0, speed = 1.0, twist = 0.0, layer2 = 0.35, n2 = 16.0, soft = 0.1;
   if (s == 1)      { n = 12.0; sharp = 0.55; curve = 2.2; freq = 11.0; layer2 = 0.25; n2 = 12.0; }          // Bloom: round petals
   else if (s == 2) { n = 6.0;  sharp = 1.7;  curve = 0.7; freq = 9.0; layer2 = 0.3;  n2 = 12.0; }          // Hex star
@@ -1000,8 +1096,8 @@ const MOODS = {
   intense: { warps: [12, 0, 4, 12, 11, 10, 0], waves: [12, 13, 14, 15, 12, 15, 3, 4, 19, 20, 18], sym: [0, 0, 0, 3, 5, 2], color: [0, 0, 1, 2, 4], pix: [0, 0, 0, 1, 4, 4, 3],
              zoom: [0.95, 0.975], decay: [0.935, 0.955], rot: [-0.015, 0.015], warpAmt: [0.3, 0.9], hue: [0.010, 0.026] },
 };
-const OP_NAMES = ["Chromatic Star", "Bloom", "Hex Star", "Moire Star", "Diamond", "Twist", "Exhale", "Petal Flow"];
-const OP_MOODS = { chill: [1, 7, 0, 4, 3], groove: [0, 5, 3, 1, 2, 7], intense: [0, 2, 3, 5, 6, 4] };
+const OP_NAMES = ["Chromatic Star", "Bloom", "Hex Star", "Moire Star", "Diamond", "Twist", "Exhale", "Petal Flow", "Spike Rings", "Spike Burst", "Twin Rings", "Spike Diamond", "Zigzag Spiral", "Kaleido Tiles", "Lace", "Ray Burst"];
+const OP_MOODS = { chill: [1, 7, 0, 4, 3, 10, 13, 14], groove: [0, 5, 3, 1, 2, 7, 8, 10, 11, 12, 13, 14], intense: [0, 2, 3, 5, 8, 9, 11, 12, 15, 15, 9] };
 function moodPreset(prev) {
   const M = MOODS[mood];
   let waves = M.waves.slice();

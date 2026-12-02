@@ -425,6 +425,7 @@ function refresh_product(array $alert, bool $debug = false): array {
     // Keep the last good prices when this fetch failed, so the list still shows something.
     $old = read_json(cache_file($id));
     $data['hist_synced'] = (int)($old['hist_synced'] ?? 0);
+    $data['hist_v'] = (int)($old['hist_v'] ?? 0);
     $was = isset($old['low']) ? (float)$old['low'] : null;   // the lowest price before this fetch
     if ($data['error'] !== '' && !empty($old['low'])) {
         $data = array_merge($old, ['error' => $data['error'], 'failed' => time()]);
@@ -447,7 +448,7 @@ function refresh_product(array $alert, bool $debug = false): array {
 
     // Once a day, fill the history with Tweakers' own (also days before this product was on your list).
     $histLog = [];
-    if ($data['error'] === '' && ($debug || $data['hist_synced'] < time() - HISTORY_EVERY)) {
+    if ($data['error'] === '' && ($debug || $data['hist_synced'] < time() - HISTORY_EVERY || ($data['hist_v'] ?? 0) < 2)) {
         $theirs = tweakers_history($id, (string)(($parsed['url'] ?? '') !== '' ? (parse_product_ref($parsed['url'])[1] ?? '') : ($alert['slug'] ?? '')), $data['low'], $histLog);
         if ($theirs) {
             $h = read_json(history_file($id));
@@ -456,6 +457,7 @@ function refresh_product(array $alert, bool $debug = false): array {
             write_json(history_file($id), array_slice($h, -KEEP_DAYS, null, true));
         }
         $data['hist_synced'] = time();
+        $data['hist_v'] = 2;
         write_json(cache_file($id), $data);
     }
 
@@ -600,6 +602,22 @@ function chart_hints(string $html): array {
 // All [time, price] series in a text (JSON or HTML with JSON inside), each as ['Y-m-d' => lowest price that day].
 function find_series(string $text): array {
     $out = [];
+    // Tweakers' price_chart: {"dataset":{"source":[["2024-10-17", 999, 999], ...]}} - a date, then one or more prices.
+    $json = json_decode($text, true);
+    if (is_array($json)) {
+        $rows = $json['dataset']['source'] ?? $json['source'] ?? null;
+        if (is_array($rows)) {
+            $days = [];
+            foreach ($rows as $row) {
+                if (!is_array($row) || !isset($row[0]) || !preg_match('/^\d{4}-\d{2}-\d{2}/', (string)$row[0])) continue;
+                $prices = array_filter(array_slice($row, 1), fn($v) => is_numeric($v) && $v > 0);
+                if (!$prices) continue;
+                $d = substr((string)$row[0], 0, 10);
+                $days[$d] = min($days[$d] ?? INF, (float)min($prices));
+            }
+            if ($days) { ksort($days); $out[] = $days; }
+        }
+    }
     $day = function (string $t): ?string {
         if (preg_match('/^\d{4}-\d{2}-\d{2}/', $t)) return substr($t, 0, 10);
         if (!ctype_digit($t)) return null;

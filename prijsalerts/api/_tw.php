@@ -29,7 +29,7 @@ declare(strict_types=1);
 
 const RATE_LIMIT = 300;            // requests per IP per 10 minutes, across all scripts
 const MAX_ALERTS = 300;
-const FRESH_FOR = 3 * 3600;        // a product page is fetched again after 3 hours
+const FRESH_FOR = 3600;            // a product page is fetched again after an hour
 const FORCE_AFTER = 5 * 60;        // "Ververs" fetches again only if the last fetch is 5 minutes old
 const KEEP_DAYS = 400;             // price history length
 const TOP_SHOPS = 3;

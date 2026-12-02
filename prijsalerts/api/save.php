@@ -3,6 +3,7 @@
 //   {"action":"add", "items":[{"ref":"https://tweakers.net/pricewatch/1234567/naam.html", "target":199, "name":"..."}]}
 //   {"action":"target", "id":1234567, "target":179.5}     (target null removes it)
 //   {"action":"remove", "id":1234567}
+//   {"action":"order", "ids":[1234567, 7654321, ...]}       (your own order, from dragging)
 // Answers with the whole list, as list.php does.
 declare(strict_types=1);
 require __DIR__ . '/_tw.php';
@@ -56,6 +57,12 @@ $list = with_alerts(function (array $list) use ($in, &$report) {
             $id = (int)($in['id'] ?? 0);
             if (!isset($idx[$id])) fail(404, 'Dit product staat niet in je lijst.');
             array_splice($items, $idx[$id], 1);
+            break;
+        case 'order':
+            // {"action":"order", "ids":[...]}: those first, in that order; anything not named keeps its place after them.
+            $first = [];
+            foreach ((array)($in['ids'] ?? []) as $id) if (isset($idx[(int)$id]) && !isset($first[(int)$id])) $first[(int)$id] = $items[$idx[(int)$id]];
+            $items = array_merge(array_values($first), array_values(array_filter($items, fn($a) => !isset($first[(int)$a['id']]))));
             break;
         default:
             fail(400, 'Onbekende actie.');

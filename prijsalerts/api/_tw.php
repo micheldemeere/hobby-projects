@@ -31,7 +31,8 @@ const RATE_LIMIT = 300;            // requests per IP per 10 minutes, across all
 const MAX_ALERTS = 300;
 const FRESH_FOR = 3600;            // a product page is fetched again after an hour
 const FORCE_AFTER = 5 * 60;        // "Ververs" fetches again only if the last fetch is 5 minutes old
-const KEEP_DAYS = 400;             // price history length
+const KEEP_DAYS = 20 * 366;        // price history length (Tweakers' own history can go back years)
+const HISTORY_EVERY = 24 * 3600;   // Tweakers' own price history is fetched again once a day
 const TOP_SHOPS = 3;
 
 function fail(int $code, string $msg): never {
@@ -311,6 +312,7 @@ function refresh_product(array $alert, bool $debug = false): array {
 
     // Keep the last good prices when this fetch failed, so the list still shows something.
     $old = read_json(cache_file($id));
+    $data['hist_synced'] = (int)($old['hist_synced'] ?? 0);
     if ($data['error'] !== '' && !empty($old['low'])) {
         $data = array_merge($old, ['error' => $data['error'], 'failed' => time()]);
     }
@@ -322,6 +324,20 @@ function refresh_product(array $alert, bool $debug = false): array {
         $h[$day] = isset($h[$day]) ? min($h[$day], $data['low']) : $data['low'];
         ksort($h);
         write_json(history_file($id), array_slice($h, -KEEP_DAYS, null, true));
+    }
+
+    // Once a day, fill the history with Tweakers' own (also days before this product was on your list).
+    $histLog = [];
+    if ($data['error'] === '' && ($debug || $data['hist_synced'] < time() - HISTORY_EVERY)) {
+        $theirs = tweakers_history($id, (string)(($parsed['url'] ?? '') !== '' ? (parse_product_ref($parsed['url'])[1] ?? '') : ($alert['slug'] ?? '')), $data['low'], $histLog);
+        if ($theirs) {
+            $h = read_json(history_file($id));
+            foreach ($theirs as $d => $p) $h[$d] = isset($h[$d]) ? min($h[$d], $p) : $p;
+            ksort($h);
+            write_json(history_file($id), array_slice($h, -KEEP_DAYS, null, true));
+        }
+        $data['hist_synced'] = time();
+        write_json(cache_file($id), $data);
     }
 
     // The first good fetch fills in the name and the full url when they were unknown.
@@ -340,8 +356,75 @@ function refresh_product(array $alert, bool $debug = false): array {
         'url' => $url, 'status' => $page['status'], 'final' => $page['final'], 'curl' => $page['error'],
         'bytes' => strlen($page['body']), 'cookie' => tweakers_cookie() !== '', 'how' => $parsed['how'] ?? [],
         'title' => preg_match('~<title[^>]*>(.*?)</title>~is', $page['body'], $m) ? trim(html_entity_decode($m[1])) : '',
+        'history' => $histLog,
     ];
     return $data;
+}
+
+// Tweakers' own price history, so the chart starts when the product came into the Pricewatch instead of when
+// this page first looked. Where Tweakers publishes it is not documented, so known places are tried in turn and
+// the data is recognised by its shape: lists of [time, price] pairs, or objects with a date and a price.
+// When there are several series (e.g. lowest and average price), the one with the lowest prices is taken.
+// Returns ['Y-m-d' => lowest price]; $log says what was tried (shown by product.php?debug=1).
+function tweakers_history(int $id, string $slug, ?float $now, array &$log): array {
+    $base = getenv('TWEAKERS_BASE') ?: 'https://tweakers.net';
+    $urls = ["$base/ajax/price_chart/$id/nl/"];
+    if ($slug !== '') $urls[] = "$base/pricewatch/$id/$slug/prijsverloop/";
+    foreach ($urls as $url) {
+        $page = fetch_page($url);
+        $series = $page['status'] === 200 ? find_series(html_entity_decode($page['body'], ENT_QUOTES | ENT_HTML5, 'UTF-8')) : [];
+        // Only believable series: at least 3 points, prices of the same order as today's lowest price.
+        $series = array_filter($series, function ($days) use ($now) {
+            if (count($days) < 3) return false;
+            if ($now === null) return true;
+            $avg = array_sum($days) / count($days);
+            return $avg > $now * 0.2 && $avg < $now * 5;
+        });
+        $log[] = ['url' => $url, 'status' => $page['status'], 'bytes' => strlen($page['body']),
+                  'series' => array_values(array_map(fn($d) => count($d) . ' punten, ' . array_key_first($d) . ' t/m ' . array_key_last($d), $series))];
+        if (!$series) continue;
+        usort($series, fn($a, $b) => (array_sum($a) / count($a)) <=> (array_sum($b) / count($b)));
+        return $series[0];
+    }
+    return [];
+}
+
+// All [time, price] series in a text (JSON or HTML with JSON inside), each as ['Y-m-d' => lowest price that day].
+function find_series(string $text): array {
+    $out = [];
+    $day = function (string $t): ?string {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}/', $t)) return substr($t, 0, 10);
+        if (!ctype_digit($t)) return null;
+        $ts = (int)$t > 1e11 ? intdiv((int)$t, 1000) : (int)$t;   // milliseconds or seconds
+        return $ts > 946684800 && $ts < time() + 86400 ? date('Y-m-d', $ts) : null;   // after 2000, not in the future
+    };
+    $add = function (array $pairs) use (&$out, $day) {
+        $days = [];
+        foreach ($pairs as [$t, $p]) {
+            $d = $day((string)$t);
+            $p = parse_price($p);
+            if ($d === null || $p === null) continue;
+            $days[$d] = isset($days[$d]) ? min($days[$d], $p) : $p;
+        }
+        if ($days) { ksort($days); $out[] = $days; }
+    };
+    // [[1700000000000, 499.0], [1700086400000, 489.0], ...]  (times may be quoted dates)
+    $pair = '\[\s*"?(\d{10,13}|\d{4}-\d{2}-\d{2}[^",\]]*)"?\s*,\s*"?(\d+(?:\.\d+)?)"?\s*\]';
+    if (preg_match_all("/\[\s*$pair(?:\s*,\s*$pair)+\s*\]/", $text, $lists)) {
+        foreach ($lists[0] as $list) {
+            preg_match_all("/$pair/", $list, $m, PREG_SET_ORDER);
+            $add(array_map(fn($x) => [$x[1], $x[2]], $m));
+        }
+    }
+    // [{"x": 1700000000000, "y": 499}, ...] or {"date": "2024-01-01", "price": 499} ...
+    $obj = '\{[^{}\[\]]*?"(?:x|t|date|datum|time|timestamp)"\s*:\s*"?([\d-]{8,13})[^"]*?"?\s*,[^{}\[\]]*?"(?:y|price|prijs|value|low|lowest|min)"\s*:\s*"?(\d+(?:\.\d+)?)"?[^{}\[\]]*\}';
+    if (preg_match_all("/\[\s*$obj(?:\s*,\s*$obj)+\s*\]/", $text, $lists)) {
+        foreach ($lists[0] as $list) {
+            preg_match_all("/$obj/", $list, $m, PREG_SET_ORDER);
+            $add(array_map(fn($x) => [$x[1], $x[2]], $m));
+        }
+    }
+    return $out;
 }
 
 // An alert as the page shows it: your settings, the latest prices and the history.

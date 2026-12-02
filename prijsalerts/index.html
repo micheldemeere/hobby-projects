@@ -301,7 +301,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   function sparkline(it) {
     const h = it.history;
     if (h.length < 2) {
-      return `<div class="chart"><div class="legend"><span>Het prijsverloop bouwt zich vanaf ${h.length ? "vandaag" : "de eerste meting"} op.</span></div></div>`;
+      return `<div class="chart"><div class="legend"><span>${h.length ? "Nog geen eerder prijsverloop gevonden; het bouwt zich vanaf vandaag op." : "Het prijsverloop verschijnt na de eerste meting."}</span></div></div>`;
     }
     const prices = h.map((p) => p[1]);
     let lo = Math.min(...prices), hi = Math.max(...prices);
@@ -320,7 +320,8 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
       line += i === 0 ? `M${x(d).toFixed(1)},${y(v).toFixed(1)}` : `H${x(d).toFixed(1)}V${y(v).toFixed(1)}`;
     });
     const area = `${line}V${H}H0Z`;
-    const fmtDay = (d) => new Date(d).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+    const withYear = d1 - d0 > 300 * 864e5 || new Date(d0).getFullYear() !== new Date().getFullYear();
+    const fmtDay = (d) => new Date(d).toLocaleDateString("nl-NL", withYear ? { day: "numeric", month: "short", year: "numeric" } : { day: "numeric", month: "short" });
     const label = `Laagste prijs van ${fmtDay(h[0][0])} tot ${fmtDay(h[h.length - 1][0])}: tussen ${money(Math.min(...prices))} en ${money(Math.max(...prices))}`;
     return `<div class="chart">
       <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">

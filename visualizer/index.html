@@ -404,8 +404,11 @@ precision highp float;
 in vec2 vUv; out vec4 o;
 uniform vec2 uRes;
 uniform float uPx;              // one screen (CSS) pixel in pattern units
-uniform float uSplitR, uTimeOuter, uSplitN, uSplitShape;   // uSplitN: how many fast/slow rings; uSplitShape: rings follow the scene's own figure
-uniform float uSpin;            // beat-driven turn: every beat gives the tunnel a spin that dies away   // two-speed split: outside this radius the pattern runs on a slower clock
+// two-speed split: outside radius uSplitR the pattern runs on a slower clock; uSplitN: how many
+// fast/slow rings; uSplitShape: their borders follow the scene's own figure
+uniform float uSplitR, uTimeOuter, uSplitN, uSplitShape;
+uniform float uSpin;            // beat-driven turn: every beat gives the tunnel a spin that dies away
+uniform float uKick;            // every beat and every sudden hit in the sound: jumps to 1, dies away fast
 uniform float uTime, uBass, uMid, uTreb, uBeat, uSceneA, uSceneB, uMix, uRGB, uDuck, uVoiceY, uTint;
 uniform float uFracA, uFracB;   // fractal depth of each scene (0 = plain)
 uniform float uWipe;            // shape the next scene grows in through
@@ -413,6 +416,7 @@ uniform float uBeats;           // beat counter: the emitter scenes switch mirro
 // variations within a scene: spiral twist, ring density, extra fractal folds, inverted, hole size
 uniform float uVTwist, uVDens, uVFold, uVInv, uVHole, uVMode;   // uVMode: which music-driven distortion is on
 uniform vec2 uVCenter;          // where the middle is (now and then it wanders with the music)
+float gR;                       // distance of the current point from the middle (set by scene())
 float gShape;                   // set by each scene: how far "out" p is along the scene's own figure
 const float TAU = 6.2831853;
 // Op art in the spirit of "chromatic infinity" kaleidoscopes: nested star outlines of thin
@@ -435,7 +439,9 @@ float stripe(float v, float soft){
   float s = 0.5 + 0.5 * sin(TAU * v);
   float w = max(soft, fw * 3.0);
   float m = smoothstep(0.56 - w, 0.56 + w, s);
-  return mix(m, 0.3, smoothstep(0.22, 0.48, fw));
+  // too fine to draw: melt to mid grey (not dark, which would read as a big black middle),
+  // fully only within 32 px of the middle
+  return mix(m, 0.45, smoothstep(0.22, 0.48, fw) * mix(1.0, 0.6, smoothstep(16.0 * uPx, 32.0 * uPx, gR)));
 }
 // Spiky rings: hard black-and-white rings whose edges are torn into jagged spikes, like a
 // waveform wrapped round a circle. Each ring carries its own spike pattern outward with it.
@@ -592,15 +598,15 @@ vec3 glowTunnel(vec2 p, float t){
 vec3 emitScene(vec2 p, int id, float t);
 // One scene: returns the colour (each channel a hair out of phase for the rainbow fringes).
 vec3 scene(vec2 p, int s, float t){
-  gShape = length(p);
+  gShape = length(p); gR = gShape;
   if (s >= 19) return emitScene(p, s - 19, t);
-  if (s == 16) { gShape = starDist(p, 8.0, 0.6, 1.0, t * 0.08) / 1.3; return geoKaleido(p, t, 8.0, 0.0); }
-  if (s == 17) { gShape = starDist(p, 12.0, 0.5, 1.0, t * 0.08) / 1.25; return geoKaleido(p, t, 12.0, 41.0); }
+  if (s == 16) { gShape = starDist(p, 8.0, 0.6, 1.0, t * 0.08); return geoKaleido(p, t, 8.0, 0.0); }
+  if (s == 17) { gShape = starDist(p, 12.0, 0.5, 1.0, t * 0.08); return geoKaleido(p, t, 12.0, 41.0); }
   if (s == 18) return glowTunnel(p, t);
-  if (s == 12) { gShape = starDist(p, 12.0, 0.5, 0.8, -log(length(p) + 1e-4) * 0.6) / 1.25; return zigzagSpiral(p, t); }
+  if (s == 12) { gShape = starDist(p, 12.0, 0.5, 0.8, -log(length(p) + 1e-4) * 0.6); return zigzagSpiral(p, t); }
   if (s == 13) return kaleidoTiles(p, t);
-  if (s == 14) { gShape = starDist(p, 10.0, 0.6, 2.0, 0.0) / 1.3; return laceScene(p, t); }
-  if (s == 15) { gShape = starDist(p, 16.0, 0.5, 0.5, 0.0) / 1.25; return rayBurst(p, t); }
+  if (s == 14) { gShape = starDist(p, 10.0, 0.6, 2.0, 0.0); return laceScene(p, t); }
+  if (s == 15) { gShape = starDist(p, 16.0, 0.5, 0.5, 0.0); return rayBurst(p, t); }
   if (s >= 8) return spikeScene(p, s, t);
   float n = 8.0, sharp = 1.2, curve = 1.0, freq = 10.0, speed = 1.0, twist = 0.0, layer2 = 0.35, n2 = 16.0, soft = 0.1;
   if (s == 1)      { n = 12.0; sharp = 0.55; curve = 2.2; freq = 11.0; layer2 = 0.25; n2 = 12.0; }          // Bloom: round petals
@@ -615,7 +621,7 @@ vec3 scene(vec2 p, int s, float t){
   float lr = log(length(p) + 1e-4);
   float turn = t * 0.03 + twist * lr;
   float d = starDist(p, n, sharp, curve, turn);
-  gShape = d / (1.0 + sharp * 0.5);
+  gShape = d;                     // >= r everywhere, so the hole never exceeds its pixel size
   // A gentle power curve: lines crowd toward the centre and keep flowing into it, but stay
   // visible almost to the middle (a pure log scale would turn a large centre grey).
   float v = pow(d, 0.62) * freq * 1.3 - t * speed;
@@ -719,7 +725,7 @@ vec3 emitScene(vec2 p, int id, float t){
   if (EIN[id] > 0.5) v = 1.0 - v;
   // the far centre melts to grey where the rings get too fine, but only within 32 px of the middle
   v = mix(v, vec3(0.5), smoothstep(0.3, 0.9, fwidth(lr * dens)) * (1.0 - smoothstep(16.0 * uPx, 32.0 * uPx, r)));
-  gShape = r / fr;
+  gShape = r / min(fr, 1.0);       // never smaller than r: the hole keeps its pixel size
   v *= 0.9 + uBeat * 0.1;
   return v * 0.95;
 }
@@ -750,14 +756,15 @@ vec2 vary(vec2 p){
   float tw = uVTwist * lr + uSpin * (0.35 + 0.65 * exp(-r * 3.0));   // the middle turns most on the beat
   p = mat2(cos(tw), -sin(tw), sin(tw), cos(tw)) * p;
   // on the beat the middle punches outward hardest, the edges only a little
-  return p * pow(r, uVDens - 1.0) * (1.0 - uBeat * (0.05 + 0.1 * exp(-r * 6.0)));
+  // on every beat and hit the very middle (about 40 px) punches in hard; the rest only a little
+  return p * pow(r, uVDens - 1.0) * (1.0 - uBeat * 0.04 - uKick * 0.35 * exp(-r / (40.0 * uPx)));
 }
 // The middle: a tiny black hole in the scene's own figure (d = gShape) with a thin bright
 // rim, pulsing with the beat and the bass between 1 and 16 screen pixels across, never more,
 // and mostly near the small end (the curve only reaches the top on the hardest hits).
 vec3 hole(vec3 c, float d){
   // resting size mostly 1 px; every beat it pops open toward 16 px and shrinks back
-  float pulse = max(pow(clamp(uVHole + uBass * 0.2, 0.0, 1.0), 2.5), pow(uBeat, 0.7));
+  float pulse = max(pow(clamp(uVHole + uBass * 0.2, 0.0, 1.0), 2.5), pow(max(uBeat, uKick * 0.85), 0.7));
   float h = uPx * (0.5 + 7.5 * pulse);               // radius: 0.5 to 8 px
   float hw = max(fwidth(d), 1e-5);
   c = mix(c, vec3(0.0), smoothstep(h + hw, h - hw, d));
@@ -784,7 +791,17 @@ vec3 look(vec2 p0, float t){
   float rn = clamp(r / 0.9, 0.0, 1.0);
   float lumA = dot(a, vec3(0.333)), lumB = dot(b, vec3(0.333));
   float f;
-  if (w == 10) {
+  if (w == 12 || w == 13) {
+    // split rings, like the two-speed splits: soft rings flowing out of the centre, circles (12)
+    // or the figures of both scenes (13); the new scene swells out of the middle of each ring
+    // until the rings meet. Soft edges, no lines.
+    float d = w == 12 ? r : 0.5 * (sA + sB);
+    float z = log(max(d, 1e-5) / 0.02) / log(2.4) - uTime * 0.06;
+    float fr = abs(fract(z) - 0.5) * 2.0;           // 0 in the middle of a ring, 1 at its border
+    float fz = fr * 0.8 + rn * 0.2;
+    float m = smoothstep(fz - 0.18, fz + 0.18, k * 1.36 - 0.18);
+    return mix(a, b, m);
+  } else if (w == 10) {
     // both figures at once: where the new one is white and the old one black, it switches first
     f = 0.5 + 0.5 * (lumA - lumB);
   } else if (w == 11) {
@@ -1395,7 +1412,7 @@ function moodPreset(prev) {
     hue: rnd(...M.hue) * (Math.random() < 0.3 ? -1 : 1),
     glow: rnd(0.3, 0.75), drift: pick([0, 1, 2]),
     opScene: opSc,
-    opWipe: pick([10, 10, 11, 11, 5, 6, 4, 7, 8, 9, 0, 1, 3]),   // 0-4 centre shapes, 5-6 the scenes' own figures, 7-8 circles/diamonds everywhere, 9 spiral arms
+    opWipe: Math.random() < 0.85 ? pick([12, 13]) : pick([10, 11, 4, 7, 9]),   // 0-4 centre shapes, 5-6 the scenes' own figures, 7-8 circles/diamonds everywhere, 9 spiral arms
     opFrac: emit ? pick([0, 0, 0, 1]) : pick([0, 0, 1, 1, 2, 3]),
     opRGB: (mood === "intense" ? rnd(0.5, 1) : mood === "groove" ? rnd(0, 0.6) : 0) * (emit ? 0.4 : 1),
     opTint: !emit && Math.random() < (mood === "chill" ? 0.15 : 0.3) ? rnd(0.3, 0.8) : 0,
@@ -2103,10 +2120,11 @@ function drawOpArt(t, c, mixNow, dt) {
   opSpinVel *= Math.pow(0.05, dt);                                  // the spin dies away within a beat or two
   opSpin += opSpinVel * dt * life;
   gl.uniform1f(O.uSpin, opSpin);
+  gl.uniform1f(O.uKick, opKick * c);
   // split: the ring grows in from the centre, and when it ends it widens past the edges, after
   // which the outer clock quietly catches up (nothing outside the ring is left to see it)
   const sTarget = opVar.split ? opVar.tSplitR : 2;
-  if (opVar.split && opVar.splitR >= 1.9) opVar.splitR = 0.01;           // start as a dot in the middle
+  if (opVar.split && opVar.splitR >= 1.9) opVar.splitR = 0.002;          // start as a dot in the middle
   opVar.splitR += (sTarget - opVar.splitR) * Math.min(1, dt * (opVar.split ? 0.6 : 0.4));
   if (opVar.splitR > 1.9) opVar.tOuter = opTime;
   else opVar.tOuter += (opTime - lastOpTime) * opVar.ratio;
@@ -2150,7 +2168,7 @@ function opVary(now) {
   // (or even runs backwards); it later widens past the edges and the picture is one again
   if (opVar.split) opVar.split = Math.random() < 0.5;
   else if (Math.random() < 0.3) {
-    opVar.split = true; opVar.tSplitR = 0.05 + Math.random() * 0.08; opVar.ratio = pick([0.25, 0.15, 0.4, -0.3]);
+    opVar.split = true; opVar.tSplitR = (6 + Math.random() * 14) / (canvas.clientHeight || 600);   // core: 6-20 px opVar.ratio = pick([0.25, 0.15, 0.4, -0.3]);
     opVar.splitN = pick([1, 1, 2, 2, 3]);           // one split, or several fast/slow rings
     opVar.splitShape = Math.random() < 0.5;         // circles, or the scene's own figure
   }

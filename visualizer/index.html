@@ -998,8 +998,11 @@ function prevPreset(now) { if (histPos > 0) { histPos--; setPreset(history[histP
 history.push(preset); histPos = 0;
 
 // Visual style: "psy" (psychedelic feedback) or "op" (black-and-white op art).
+// A link can pick the style: visualizer/#op or visualizer/#psychedelic.
 let style = "psy";
 try { style = localStorage.getItem("pd.style") === "op" ? "op" : "psy"; } catch (_) {}
+if (location.hash === "#op") style = "op";
+else if (location.hash === "#psychedelic") style = "psy";
 let auto = true;
 let calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let beatsSincePreset = 0;
@@ -1663,6 +1666,7 @@ $("bFull").onclick = toggleFull;
 function toggleStyle() {
   style = style === "op" ? "psy" : "op";
   try { localStorage.setItem("pd.style", style); } catch (_) {}
+  try { window.history.replaceState(null, "", "#" + (style === "op" ? "op" : "psychedelic")); } catch (_) {}
   syncButtons();
   nextPreset(performance.now(), { quiet: true, dur: 0.8 });
   toast(style === "op" ? "Op Art" : "Psychedelic");

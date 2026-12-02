@@ -164,6 +164,15 @@ body.is-dragging { user-select: none; -webkit-user-select: none; }
 .shops .p { margin-left: auto; padding-left: 8px; color: var(--muted); }
 .shops li:first-child .shop { font-weight: 600; }
 .shops .more { color: var(--muted); font-size: 13px; }
+.own-tag { font: 600 10px/1 var(--body); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); border: 1px solid currentColor; border-radius: 3px; padding: 2px 4px; vertical-align: 1px; }
+.own-list { list-style: none; margin: 2px 0 0; padding: 8px 0 0; border-top: 1px dashed var(--line); display: grid; gap: 2px; font-size: 13px; color: var(--muted); }
+.own-list::before { content: "Je eigen winkels"; font: 500 11px/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.own-list li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.own-list a { color: var(--ink); }
+.own-list .btn { padding: 2px 6px; }
+.own-err { color: var(--danger); }
+.shop-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.shop-form label.inline { display: grid; gap: 4px; font-size: 13px; flex: 1 1 18rem; }
 
 .price { grid-area: price; text-align: right; display: grid; gap: 4px; justify-items: end; align-content: start; }
 .price .low { font: 500 28px/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em; white-space: nowrap; }
@@ -379,6 +388,14 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   let items = [];
   const busy = new Set();            // ids being refreshed
   const editing = new Set();         // ids with the target form open
+  const addingShop = new Set();      // ids with the "eigen winkel" form open
+  // "low" becomes the lowest of Tweakers and your own shop links; "tw" keeps Tweakers' own (the history is Tweakers').
+  function norm(it) {
+    it.tw = it.low;
+    it.own = (it.extra || []).filter((e) => e.price != null).map((e) => ({ shop: e.shop, price: e.price, url: e.url, own: true }));
+    for (const e of it.own) if (it.low == null || e.price < it.low) it.low = e.price;
+    return it;
+  }
   let sortBy = store.get("sort", "own");
   let drag = null;                   // the card being dragged
   let renderLater = false;           // a render that waited for the drag to end
@@ -410,11 +427,11 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   function change(it) {
     // Change against the previous day with a price, and against the first price seen.
     const h = it.history;
-    if (!h.length || it.low == null) return null;
+    if (!h.length || it.tw == null) return null;
     const prev = h.length > 1 ? h[h.length - 2][1] : null;
     const first = h[0][1];
     const min = Math.min(...h.map((p) => p[1]));
-    return { prev: prev == null ? null : it.low - prev, first: it.low - first, lowest: h.length > 2 && it.low <= min, since: h[0][0] };
+    return { prev: prev == null ? null : it.tw - prev, first: it.tw - first, lowest: h.length > 2 && it.tw <= min, since: h[0][0] };
   }
   function sortKey(it) {
     switch (sortBy) {
@@ -481,10 +498,22 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
       ? `<img class="thumb" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'thumb empty',textContent:'€'}))">`
       : `<div class="thumb empty" aria-hidden="true">€</div>`;
 
-    const shops = it.shops.length
-      ? `<ol class="shops" aria-label="Goedkoopste winkels">${it.shops.map((s, i) => `<li><span class="rank">${i + 1}</span><span class="shop">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.shop)}</a>` : esc(s.shop)}</span><span class="p num">${money(s.price)}</span></li>`).join("")}</ol>
-         ${it.count > it.shops.length ? `<span class="shops more">en nog ${it.count - it.shops.length} andere ${it.count - it.shops.length === 1 ? "winkel" : "winkels"}</span>` : ""}`
+    const all = [...it.own, ...it.shops].sort((a, b) => a.price - b.price);
+    const top = all.slice(0, 3);
+    const rest = it.count + it.own.length - top.length;
+    const shops = top.length
+      ? `<ol class="shops" aria-label="Goedkoopste winkels">${top.map((s, i) => `<li><span class="rank">${i + 1}</span><span class="shop">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.shop)}</a>` : esc(s.shop)}${s.own ? ` <span class="own-tag">eigen link</span>` : ""}</span><span class="p num">${money(s.price)}</span></li>`).join("")}</ol>
+         ${rest > 0 ? `<span class="shops more">en nog ${rest} andere ${rest === 1 ? "winkel" : "winkels"}</span>` : ""}`
       : loading ? `<ol class="shops"><li><span class="skel">Winkel wordt opgehaald</span></li></ol>` : "";
+    // Your own shop links: price or what went wrong, and remove.
+    const ownList = (it.extra || []).length
+      ? `<ul class="own-list" aria-label="Je eigen winkels">${it.extra.map((e) => `<li><a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.shop)}</a>
+           ${e.price != null ? `<span class="num">${money(e.price)}</span>` : e.fetched ? `<span class="own-err">${esc(e.error || "geen prijs")}</span>` : `<span class="busy">ophalen</span>`}
+           <button class="btn small link danger" type="button" data-act="shop-remove" data-url="${esc(e.url)}" aria-label="Verwijder ${esc(e.shop)}">×</button></li>`).join("")}</ul>`
+      : "";
+    const shopForm = addingShop.has(it.id)
+      ? `<form data-act="save-shop" class="shop-form"><label class="inline">Link naar de productpagina bij een andere winkel <input class="money wide" name="url" type="url" inputmode="url" placeholder="https://nl.nothing.tech/products/…" autocomplete="off" required></label><button class="btn small primary">Toevoegen</button><button class="btn small link" type="button" data-act="shop-cancel">Annuleer</button></form>`
+      : "";
 
     let status;
     if (it.target == null) status = `<button class="status" type="button" data-act="edit">Doelprijs instellen</button>`;
@@ -512,7 +541,9 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
       <div class="main">
         <h3><a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a></h3>
         ${shops}
-        ${it.error ? `<p class="err-box">${esc(it.error)}${it.low != null ? " Je ziet de laatst bekende prijzen." : ""}</p>` : ""}
+        ${it.error ? `<p class="err-box">${esc(it.error)}${it.tw != null ? " Je ziet de laatst bekende prijzen." : ""}</p>` : ""}
+        ${ownList}
+        ${shopForm}
       </div>
       <div class="price">
         <span class="low${loading ? " skel" : ""}">${loading ? "€ 000,00" : money(it.low)}</span>
@@ -523,6 +554,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
       <div class="foot">
         <span class="when${busy.has(it.id) ? " busy" : ""}">${busy.has(it.id) ? "bijwerken" : ago(it.fetched)}</span>
         ${editForm}
+        <button class="btn small link" type="button" data-act="shop-add">+ Eigen winkel</button>
         <button class="btn small link" type="button" data-act="refresh" ${busy.has(it.id) ? "disabled" : ""}>Ververs</button>
         <button class="btn small link danger" type="button" data-act="remove" aria-label="Verwijder ${esc(name)}">Verwijder</button>
       </div>
@@ -571,6 +603,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   // ---------- loading and refreshing ----------
   function put(it) {
     const i = items.findIndex((x) => x.id === it.id);
+    norm(it);
     if (i >= 0) items[i] = it; else items.push(it);
   }
 
@@ -599,10 +632,10 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   async function load() {
     try {
       const data = await api("list.php");
-      items = data.items;
+      items = data.items.map(norm);
       $("load-error").hidden = true;
       render();
-      enqueue(items.filter((it) => it.stale).map((it) => it.id));
+      enqueue(items.filter((it) => it.stale || it.extra_stale).map((it) => it.id));
     } catch (e) {
       $("summary").textContent = "";
       $("load-error").textContent = "Je lijst kon niet geladen worden: " + e.message;
@@ -615,7 +648,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     try {
       const data = await api("save.php", { action: "add", items: entries });
       const before = new Set(items.map((it) => it.id));
-      items = data.items;
+      items = data.items.map(norm);
       const r = data.report;
       const parts = [];
       if (r.added) parts.push(`${r.added} toegevoegd`);
@@ -709,11 +742,19 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     } else if (act === "cancel") {
       editing.delete(id); render();
       $("list").querySelector(`.card[data-id="${id}"] [data-act=edit]`)?.focus();
+    } else if (act === "shop-add") {
+      addingShop.add(id); render();
+      $("list").querySelector(`.card[data-id="${id}"] input[name=url]`)?.focus();
+    } else if (act === "shop-cancel") {
+      addingShop.delete(id); render();
+    } else if (act === "shop-remove") {
+      try { items = (await api("save.php", { action: "extra_remove", id, url: btn.dataset.url })).items.map(norm); render(); toast("Winkel verwijderd."); }
+      catch (err) { toast(err.message); }
     } else if (act === "refresh") {
       enqueue([id], true);
     } else if (act === "remove") {
       if (!confirm(`"${it?.name || "Dit product"}" uit je lijst verwijderen? Het prijsverloop blijft bewaard als je het later weer toevoegt.`)) return;
-      try { items = (await api("save.php", { action: "remove", id })).items; render(); toast("Verwijderd."); }
+      try { items = (await api("save.php", { action: "remove", id })).items.map(norm); render(); toast("Verwijderd."); }
       catch (err) { toast(err.message); }
     }
   });
@@ -721,11 +762,22 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     e.preventDefault();
     const cardEl = e.target.closest(".card");
     const id = +cardEl.dataset.id;
+    if (e.target.dataset.act === "save-shop") {
+      const btn = e.target.querySelector("button.primary");
+      btn.disabled = true; btn.textContent = "Prijs ophalen…";
+      try {
+        items = (await api("save.php", { action: "extra_add", id, url: e.target.elements.url.value })).items.map(norm);
+        addingShop.delete(id); render();
+        const ex = items.find((x) => x.id === id)?.extra.at(-1);
+        toast(ex && ex.price != null ? `${ex.shop}: ${money(ex.price)}` : `${ex?.shop || "Winkel"} toegevoegd${ex?.error ? ", maar: " + ex.error : "."}`);
+      } catch (err) { toast(err.message); btn.disabled = false; btn.textContent = "Toevoegen"; }
+      return;
+    }
     const input = e.target.elements.target;
     const t = parseMoney(input.value);
     if (Number.isNaN(t)) { toast("Die doelprijs begrijp ik niet. Schrijf hem als 199,95."); input.focus(); return; }
     try {
-      items = (await api("save.php", { action: "target", id, target: t })).items;
+      items = (await api("save.php", { action: "target", id, target: t })).items.map(norm);
       editing.delete(id); render();
       $("list").querySelector(`.card[data-id="${id}"] [data-act=edit]`)?.focus();
       toast(t == null ? "Doelprijs verwijderd." : `Doelprijs ${money(t)} bewaard.`);
@@ -741,7 +793,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     render();
     const pos = ids.indexOf(movedId) + 1;
     if (pos) $("live").textContent = `Verplaatst naar plek ${pos} van ${ids.length}.`;
-    try { items = (await api("save.php", { action: "order", ids })).items; render(); }
+    try { items = (await api("save.php", { action: "order", ids })).items.map(norm); render(); }
     catch (e) { toast("De volgorde is niet bewaard: " + e.message); }
   }
   const shownIds = () => [...$("list").querySelectorAll(".card")].map((c) => +c.dataset.id);

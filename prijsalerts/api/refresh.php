@@ -15,4 +15,12 @@ foreach ($products as $a) {
     $d = refresh_product($a);
     echo $a['id'], ' ', $d['error'] !== '' ? 'FOUT: ' . $d['error'] : '€ ' . number_format((float)$d['low'], 2, ',', '.'), "\n";
 }
+// Own shop links: every link on anyone's list, once.
+$links = [];
+foreach (all_alerts() as $items) foreach ($items as $a) foreach ($a['extra'] ?? [] as $u) $links[$u] = true;
+foreach (array_keys($links) as $u) {
+    if (time() - (int)(read_json(extra_file($u))['fetched'] ?? 0) < FRESH_FOR - 300) continue;
+    $d = refresh_extra($u);
+    echo $u, ' ', $d['price'] !== null ? '€ ' . number_format((float)$d['price'], 2, ',', '.') : 'FOUT: ' . $d['error'], "\n";
+}
 tg_poll();

@@ -1,7 +1,7 @@
 <?php
 // Fresh prices for one alert: ?id=1234567 (only products on your own list).
 // Fetches Tweakers again when the saved prices are older than an hour, or with &force=1 when older than 5 minutes.
-// &debug=1 always fetches and tells what happened, for when prices stay empty.
+// &debug=1 always fetches and tells what happened, for when prices stay empty. Own shop links are refreshed too.
 declare(strict_types=1);
 require __DIR__ . '/_tw.php';
 start_api();
@@ -16,6 +16,9 @@ $age = time() - (int)($saved['fetched'] ?? 0);
 $due = $debug || $age > FRESH_FOR || (($_GET['force'] ?? '') === '1' && $age > FORCE_AFTER);
 
 $data = $due ? refresh_product($alert, $debug) : $saved;
+if ($debug) { $data['debug']['extra'] = array_map(fn($u) => refresh_extra($u, true), $alert['extra'] ?? []); }
+elseif ($due || ($_GET['force'] ?? '') === '1') refresh_extras($alert);   // own shop links, when an hour old
+else foreach ($alert['extra'] ?? [] as $u) if ((read_json(extra_file($u))['fetched'] ?? 0) < time() - FRESH_FOR) { refresh_extras($alert); break; }
 $out = view(find_alert(uid(), $id) ?? $alert, $data);
 if ($debug) $out['debug'] = $data['debug'] ?? null;
 echo json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | ($debug ? JSON_PRETTY_PRINT : 0));

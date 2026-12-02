@@ -77,12 +77,19 @@ details.help summary { cursor: pointer; font-weight: 500; font-size: 15px; }
 details.help ol { margin: 10px 0 0; padding-left: 1.3em; color: var(--muted); font-size: 15px; display: grid; gap: 6px; }
 .bm { display: inline-block; border: 1px dashed var(--accent); color: var(--accent); border-radius: 6px; padding: 6px 12px; font: 600 14px/1.2 var(--body); text-decoration: none; cursor: grab; }
 
+.steps { margin: 0; padding-left: 1.3em; color: var(--muted); font-size: 15px; display: grid; gap: 6px; }
+.steps a { color: var(--accent); }
+.panel code { font: 13px/1 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 2px 5px; }
+.money.wide { width: min(100%, 26rem); }
+#tg > div { display: grid; gap: 12px; }
+#open-tg[data-on="1"]::before { content: "✓"; color: var(--good); font-weight: 700; }
 .import-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 50vh; overflow: auto; }
 .import-list label { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 8px; border-radius: 6px; cursor: pointer; }
 .import-list label:hover { background: var(--bg); }
 .import-list .nm { min-width: 0; overflow-wrap: anywhere; }
 .import-list .nm small { display: block; color: var(--muted); font: 12px/1.4 var(--mono); }
 
+#alerts-section { display: grid; gap: 18px; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
 .toolbar label { display: inline-flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); }
 .toolbar select { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; font-size: 14px; }
@@ -178,6 +185,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     <div class="actions">
       <button class="btn primary" id="open-add" type="button" aria-expanded="false" aria-controls="add">+ Producten toevoegen</button>
       <button class="btn" id="refresh-all" type="button">Alles verversen</button>
+      <button class="btn" id="open-tg" type="button" aria-expanded="false" aria-controls="tg">Telegram-berichten</button>
     </div>
   </header>
 
@@ -190,6 +198,41 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
       <button class="btn" id="import-cancel" type="button">Annuleren</button>
       <span class="note" id="import-note" role="status"></span>
     </div>
+  </section>
+
+  <section class="panel" id="tg" hidden aria-labelledby="tg-title">
+    <h2 id="tg-title">Telegram-berichten</h2>
+    <p>Je krijgt een bericht in Telegram zodra de laagste prijs van een van je producten daalt, met de winkel en hoe ver je nog van je doelprijs af zit.</p>
+    <div id="tg-step-token" hidden>
+      <ol class="steps">
+        <li>Open in Telegram <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> en stuur <code>/newbot</code>.</li>
+        <li>Kies een naam (bijv. <i>Mijn prijsalerts</i>) en daarna een gebruikersnaam die eindigt op <code>bot</code>.</li>
+        <li>BotFather stuurt je een token: een lange code met een dubbele punt erin. Kopieer die en plak hem hier.</li>
+      </ol>
+      <div class="row">
+        <input class="money wide" id="tg-token" placeholder="123456789:ABCdef…" autocomplete="off" spellcheck="false" aria-label="Token van je bot">
+        <button class="btn primary" id="tg-save" type="button">Opslaan</button>
+      </div>
+    </div>
+    <div id="tg-step-link" hidden>
+      <ol class="steps" start="4">
+        <li>Open je bot <a id="tg-bot" target="_blank" rel="noopener noreferrer" href="#"></a> en tik op <b>Start</b>.</li>
+        <li>Kom hier terug en klik op Koppelen. Je krijgt dan meteen een testbericht.</li>
+      </ol>
+      <div class="row">
+        <button class="btn primary" id="tg-link" type="button">Koppelen</button>
+        <button class="btn link" id="tg-reset" type="button">Ander token</button>
+      </div>
+    </div>
+    <div id="tg-step-on" hidden>
+      <p class="note ok" id="tg-on-text"></p>
+      <div class="row">
+        <button class="btn" id="tg-test" type="button">Stuur testbericht</button>
+        <button class="btn link danger" id="tg-off" type="button">Ontkoppelen</button>
+      </div>
+      <p class="note">Ook als deze pagina dicht is? Dan moet de server zelf elk uur kijken: zet in Plesk een geplande taak op <code>prijsalerts/api/refresh.php</code>, elk uur.</p>
+    </div>
+    <p class="note" id="tg-note" role="status"></p>
   </section>
 
   <section class="panel" id="add" hidden aria-labelledby="add-title">
@@ -693,6 +736,40 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   }
   setInterval(() => { if (!document.hidden) refreshOld(); }, 5 * 60 * 1000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshOld(); });
+
+  // ---------- Telegram ----------
+  function showTg(st) {
+    $("tg-step-token").hidden = st.has_token;
+    $("tg-step-link").hidden = !st.has_token || st.connected;
+    $("tg-step-on").hidden = !st.connected;
+    $("tg-bot").textContent = "@" + st.bot;
+    $("tg-bot").href = "https://t.me/" + encodeURIComponent(st.bot);
+    $("tg-on-text").textContent = `Gekoppeld: @${st.bot} stuurt berichten naar ${st.chat || "je"}.`;
+    $("open-tg").dataset.on = st.connected ? "1" : "0";
+  }
+  async function tg(action, extra = {}) {
+    const note = $("tg-note");
+    note.className = "note"; note.textContent = "Even bezig…";
+    try {
+      const st = await api("telegram.php", { action, ...extra });
+      showTg(st);
+      note.className = "note ok";
+      note.textContent = { token: "Token opgeslagen.", link: "Gekoppeld! Kijk in Telegram voor het testbericht.", test: "Testbericht verstuurd.", off: "Ontkoppeld." }[action] || "";
+      return st;
+    } catch (e) { note.className = "note err"; note.textContent = e.message; }
+  }
+  $("open-tg").onclick = () => {
+    const open = $("tg").hidden;
+    $("tg").hidden = !open;
+    $("open-tg").setAttribute("aria-expanded", String(open));
+    if (open) $("tg").scrollIntoView({ block: "nearest" });
+  };
+  $("tg-save").onclick = async () => { if (await tg("token", { token: $("tg-token").value.trim() })) $("tg-token").value = ""; };
+  $("tg-link").onclick = () => tg("link");
+  $("tg-test").onclick = () => tg("test");
+  $("tg-reset").onclick = () => tg("off");
+  $("tg-off").onclick = () => { if (confirm("Telegram-berichten uitzetten?")) tg("off"); };
+  api("telegram.php").then(showTg).catch(() => {});
 
   load().then(readImport);
 })();

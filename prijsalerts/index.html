@@ -100,6 +100,11 @@ details.help ol { margin: 10px 0 0; padding-left: 1.3em; color: var(--muted); fo
 .search-row input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 .search-row .btn { padding-inline: 18px; font-size: 15px; }
 .search .note:empty { display: none; }
+.tw-help { display: grid; gap: 10px; justify-items: start; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.tw-help p { margin: 0; color: var(--muted); font-size: 15px; }
+.tw-also { margin: 0; font-size: 14px; }
+.tw-also a { color: var(--muted); }
+.tw-also a:hover { color: var(--accent); }
 .results { list-style: none; margin: 0; padding: 6px; display: grid; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; max-height: min(60vh, 560px); overflow: auto; }
 .results li { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 8px; border-radius: 8px; }
 .results li:hover { background: var(--bg); }
@@ -258,6 +263,11 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
       <button class="btn primary" id="search-go">Zoeken</button>
     </form>
     <p class="note" id="search-status" role="status" aria-live="polite"></p>
+    <div class="tw-help" id="tw-help" hidden>
+      <a class="btn primary" id="tw-go" href="https://tweakers.net/zoeken/" target="_blank" rel="noopener noreferrer">Zoek op Tweakers ↗</a>
+      <p>Kies daar het product, kopieer de link uit de adresbalk en plak hem hier in het zoekveld. Of klik op de Tweakers-pagina op je bladwijzer <b>Naar Prijsalerts</b> (onder "Links plakken") om de gevonden producten in één keer over te nemen.</p>
+    </div>
+    <p class="tw-also"><a id="tw-also" href="https://tweakers.net/pricewatch/" target="_blank" rel="noopener noreferrer">Of zoek zelf op Tweakers ↗</a></p>
     <ul class="results" id="results" hidden></ul>
   </section>
 
@@ -866,7 +876,10 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   async function search(q, now = false) {
     q = q.trim();
     clearTimeout(searchTimer);
-    if (q.length < 2) { $("results").hidden = true; $("search-status").textContent = ""; lastQ = ""; return; }
+    const tw = "https://tweakers.net/zoeken/?keyword=" + encodeURIComponent(q);
+    $("tw-go").href = $("tw-also").href = q.length >= 2 ? tw : "https://tweakers.net/pricewatch/";
+    $("tw-go").textContent = `Zoek "${q}" op Tweakers ↗`;
+    if (q.length < 2) { $("results").hidden = true; $("tw-help").hidden = true; $("search-status").textContent = ""; lastQ = ""; return; }
     if (q === lastQ && !now) return;
     if (!now) { searchTimer = setTimeout(() => search(q, true), 450); return; }
     lastQ = q;
@@ -879,11 +892,13 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
       $("search-status").className = "note";
       $("search-status").textContent = r.items.length
         ? `${r.items.length} ${r.items.length === 1 ? "product" : "producten"} gevonden.`
-        : `Niets gevonden voor "${q}". Probeer een kortere of andere zoekterm, of plak de link van het product.`;
+        : `Hier niets gevonden voor "${q}".`;
+      $("tw-help").hidden = r.items.length > 0;
     } catch (e) {
       if (seq !== searchSeq) return;
       $("results").hidden = true;
       $("search-status").className = "note err"; $("search-status").textContent = e.message;
+      $("tw-help").hidden = false;
     }
   }
   let found = [];

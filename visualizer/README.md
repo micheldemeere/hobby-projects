@@ -2,7 +2,7 @@
 
 A feedback-loop music visualizer in one HTML file (WebGL2), live at https://ai.micheldemeere.nl/visualizer/.
 
-It listens through the microphone: the page asks for access as soon as it opens. Browsers keep audio paused until the first click or key press, so the page says "Click anywhere to start" until then.
+It listens through the microphone. If you allowed it before, it starts right away; otherwise a **Turn on microphone** button asks first, so the browser's question comes when you expect it (asking on page load gets the question dismissed, and after a few dismissals browsers block it). If the microphone is blocked, the page shows the steps to allow it for your browser (Chrome, Edge, Safari or Firefox, plus the macOS privacy setting) and a **Try again** button.
 
 ## How it picks the visuals
 

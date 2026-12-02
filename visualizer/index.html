@@ -621,14 +621,18 @@ vec3 scene(vec2 p, int s, float t){
   }
   return c * 0.95;
 }
-// Fractal fold: mirror, shift, turn and enlarge the plane a few times, so every shape
-// reappears inside itself, smaller and smaller, like a fractal kaleidoscope.
+// Fractal fold: mirror the angle into a wedge, push it off-axis, turn, and repeat, so every
+// shape folds into a kaleidoscope of itself. The fold scales with the distance from the
+// centre (p -> r * g(angle)), so the centre stays the centre and the tunnel keeps flowing.
 vec2 fractalFold(vec2 p, float depth, float t){
   for (int i = 0; i < 3; i++) {
     if (float(i) >= depth) break;
-    p = abs(p) - vec2(0.3, 0.2) * (1.0 + 0.12 * sin(t * 0.15 + float(i) * 1.7) + uBass * 0.08);
-    float a = 0.55 + 0.15 * sin(t * 0.07 + float(i));
-    p = mat2(cos(a), -sin(a), sin(a), cos(a)) * p * 1.4;
+    float r = length(p), a = atan(p.y, p.x);
+    float seg = TAU / (6.0 - float(i));
+    a = abs(mod(a, seg) - seg * 0.5);
+    vec2 q = vec2(cos(a), sin(a)) - vec2(0.5 + 0.12 * sin(t * 0.15 + float(i) * 1.7) + uBass * 0.06, 0.0);
+    float b = 0.55 + 0.15 * sin(t * 0.07 + float(i));
+    p = r * 1.6 * (mat2(cos(b), -sin(b), sin(b), cos(b)) * q);
   }
   return p;
 }
@@ -720,19 +724,22 @@ vec3 look(vec2 p, float t){
   vec3 a = scene(fractalFold(p, uFracA, t), int(uSceneA + 0.5), t);
   if (uMix <= 0.0) return a;
   vec3 b = scene(fractalFold(p, uFracB, t), int(uSceneB + 0.5), t);
+  // The new scene is born deep in the centre of the tunnel and grows outward at the speed of
+  // the tunnel (exponentially), so for a while the new shape fills the inner layers while
+  // the old one still surrounds it, until it reaches the edges.
   int w = int(uWipe + 0.5);
+  float grow = mix(log(0.006), log(1.8), uMix);
   float edge;
   if (w == 4) {
-    // rings: every other ring opens first, then the ones between
-    float band = fract(length(p) * 5.0);
-    float order = step(0.5, band);
-    edge = (order * 0.45 + 0.05) - uMix;
+    // rings: every other ring turns first, then the ones between
+    float order = step(0.5, fract(log(length(p) + 1e-4) * 1.6));
+    edge = log(length(p) + 1e-4) + order * 0.7 - grow;
   } else {
-    edge = wipeD(p, w) - uMix * 1.25;
+    edge = log(wipeD(p, w) + 1e-4) - grow;
   }
   float fw = fwidth(edge) + 1e-5;
   vec3 c = mix(a, b, smoothstep(fw, -fw, edge));
-  c = mix(c, vec3(1.0), smoothstep(0.01 + fw, 0.004, abs(edge)) * 0.9);    // bright outline of the shape
+  c = mix(c, vec3(1.0), smoothstep(0.05 + fw, 0.02, abs(edge)) * 0.9);    // bright outline of the shape
   return c;
 }
 void main(){
@@ -1307,7 +1314,8 @@ const opScene = p => p.opScene ?? (p.warp % OP_NAMES.length);
 // and never twice in a row.
 let opDeck = [];
 function nextOpScene(not) {
-  if (!opDeck.length) opDeck = OP_NAMES.map((_, i) => i).sort(() => Math.random() - 0.5);
+  // Kaleido Tiles (13) is a flat tiling, not a tunnel, so it sits out: everything flows from the centre.
+  if (!opDeck.length) opDeck = OP_NAMES.map((_, i) => i).filter(i => i !== 13).sort(() => Math.random() - 0.5);
   let i = opDeck.pop();
   if (i === not && opDeck.length) { const j = opDeck.pop(); opDeck.unshift(i); i = j; }
   return i;
@@ -1337,7 +1345,7 @@ function morphMix(now) {
 function setPreset(p, now, { quiet = false, dur = 0.8 } = {}) {
   // Start from whatever dominates the screen right now.
   morph.from = morph.mix < 0.5 ? morph.from : morph.to;
-  if (style === "op") dur = Math.min(Math.max(dur, 0.6), 1.4);   // op art snaps quickly from scene to scene
+  if (style === "op") dur = Math.min(Math.max(dur, 2.5), 4.5);   // op art: the new scene grows out of the tunnel
   morph.to = p; morph.start = now; morph.dur = dur; morph.mix = 0;
   preset = p; presetStart = now; live.drift = p.drift;
   beatsSincePreset = 0;
@@ -1381,7 +1389,7 @@ function onBeat(now) {
   beatCount++;
   beatTimes.push(now);
   beatsSincePreset++;
-  const every = calm ? 16 : style === "op" ? 4 : 8;   // op art changes scene every 4 beats
+  const every = calm ? 16 : 8;   // a new scene every 8 beats
   if (auto && morph.mix >= 1 && beatsSincePreset >= every) {
     nextPreset(now, { quiet: true, dur: Math.min(5, Math.max(1.5, beatGap * (calm ? 8 : 4))) });
   }

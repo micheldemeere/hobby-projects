@@ -404,7 +404,8 @@ precision highp float;
 in vec2 vUv; out vec4 o;
 uniform vec2 uRes;
 uniform float uPx;              // one screen (CSS) pixel in pattern units
-uniform float uSplitR, uTimeOuter;   // two-speed split: outside this radius the pattern runs on a slower clock
+uniform float uSplitR, uTimeOuter;
+uniform float uSpin;            // beat-driven turn: every beat gives the tunnel a spin that dies away   // two-speed split: outside this radius the pattern runs on a slower clock
 uniform float uTime, uBass, uMid, uTreb, uBeat, uSceneA, uSceneB, uMix, uRGB, uDuck, uVoiceY, uTint;
 uniform float uFracA, uFracB;   // fractal depth of each scene (0 = plain)
 uniform float uWipe;            // shape the next scene grows in through
@@ -746,7 +747,7 @@ vec2 vary(vec2 p){
   else if (m == 4) { float wa = (0.05 + uBass * 0.15 + uBeat * 0.08) * sin(a * 6.0 + uTime); p *= 1.0 + wa; }   // the whole tunnel wobbles into a flower
   else if (m == 5) { float sl = floor(lr * 4.0 - uTime * 0.5); float rot = (hash1(sl + floor(uBeats)) - 0.5) * uBeat * 0.9; p = mat2(cos(rot), -sin(rot), sin(rot), cos(rot)) * p; }   // rings jolt round on the beat
   r = length(p) + 1e-4; lr = log(r);
-  float tw = uVTwist * lr;
+  float tw = uVTwist * lr + uSpin * (0.35 + 0.65 * exp(-r * 3.0));   // the middle turns most on the beat
   p = mat2(cos(tw), -sin(tw), sin(tw), cos(tw)) * p;
   // on the beat the middle punches outward hardest, the edges only a little
   return p * pow(r, uVDens - 1.0) * (1.0 - uBeat * (0.05 + 0.1 * exp(-r * 6.0)));
@@ -755,8 +756,9 @@ vec2 vary(vec2 p){
 // rim, pulsing with the beat and the bass between 1 and 16 screen pixels across, never more,
 // and mostly near the small end (the curve only reaches the top on the hardest hits).
 vec3 hole(vec3 c, float d){
-  float pulse = clamp(uVHole + uBeat * 0.6 + uBass * 0.2, 0.0, 1.0);
-  float h = uPx * (0.5 + 7.5 * pow(pulse, 2.5));     // radius: 0.5 to 8 px
+  // resting size mostly 1 px; every beat it pops open toward 16 px and shrinks back
+  float pulse = max(pow(clamp(uVHole + uBass * 0.2, 0.0, 1.0), 2.5), pow(uBeat, 0.7));
+  float h = uPx * (0.5 + 7.5 * pulse);               // radius: 0.5 to 8 px
   float hw = max(fwidth(d), 1e-5);
   c = mix(c, vec3(0.0), smoothstep(h + hw, h - hw, d));
   return mix(c, vec3(1.0), smoothstep(hw * 1.5, 0.0, abs(d - h)) * 0.8);
@@ -1487,6 +1489,7 @@ function onBeat(now) {
   if (gap > 0.25 && gap < 1.5) beatGap += (gap - beatGap) * 0.2;
   lastBeatAt = now;
   beatCount++;
+  opSpinVel += (Math.floor(beatCount / 16) % 2 ? -1 : 1) * 1.6;   // each beat a push; direction flips every 16 beats
   if (style === "op" && beatCount % 8 === 0) opVary(now);
   beatTimes.push(now);
   beatsSincePreset++;
@@ -2088,6 +2091,9 @@ function drawOpArt(t, c, mixNow, dt) {
   gl.uniform1f(O.uVFold, opVar.fold);
   gl.uniform1f(O.uVInv, opVar.inv);
   gl.uniform1f(O.uVMode, opVar.mode);
+  opSpinVel *= Math.pow(0.05, dt);                                  // the spin dies away within a beat or two
+  opSpin += opSpinVel * dt * life;
+  gl.uniform1f(O.uSpin, opSpin);
   // split: the ring grows in from the centre, and when it ends it widens past the edges, after
   // which the outer clock quietly catches up (nothing outside the ring is left to see it)
   const sTarget = opVar.split ? opVar.tSplitR : 2;
@@ -2120,7 +2126,7 @@ function drawOpArt(t, c, mixNow, dt) {
   gl.uniform1f(O.uVoiceY, 0.5);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
-let opTime = 0, opBass = 0, opKick = 0, lastOpTime = 0;
+let opTime = 0, opBass = 0, opKick = 0, lastOpTime = 0, opSpin = 0, opSpinVel = 0;
 const opVar = { twist: 0, tTwist: 0, dens: 1, tDens: 1, fold: 0, inv: 0, at: 0, hole: 0, tHole: 0, trip: -1, tripDir: 0, mode: 0,
                 split: false, splitR: 2, tSplitR: 0.3, ratio: 0.25, tOuter: 0 };
 function opVary(now) {

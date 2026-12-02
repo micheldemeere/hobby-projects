@@ -136,16 +136,15 @@ details.help ol { margin: 10px 0 0; padding-left: 1.3em; color: var(--muted); fo
 .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 14px;
   grid-template-columns: 76px minmax(0, 1fr) auto; grid-template-areas: "img main price" "img chart chart" "img foot foot"; }
-.card { position: relative; padding-left: 40px; }
-.grip { position: absolute; left: 0; top: 0; bottom: 0; width: 34px; border: 0; background: none; border-radius: 10px 0 0 10px; cursor: grab; color: var(--muted);
-  display: grid; place-items: center; touch-action: none; padding: 0; }
-.grip svg { width: 12px; height: 20px; fill: currentColor; }
-.grip:hover, .grip:focus-visible { color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.grip:focus-visible { outline-offset: -2px; }
-.list.no-drag .grip { display: none; }
-.list.no-drag .card { padding-left: 16px; }
+.card { position: relative; }
+.list:not(.no-drag) .card { cursor: grab; -webkit-touch-callout: none; }
+.list:not(.no-drag) .card :is(a, button, input, select, textarea, label) { cursor: pointer; }
+.list:not(.no-drag) .card input { cursor: text; }
+.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .card.dragging { z-index: 5; cursor: grabbing; box-shadow: 0 14px 34px rgba(0,0,0,.22); border-color: var(--accent); }
-.card.dragging .grip { cursor: grabbing; color: var(--accent); }
+.card.lifting { transition: transform .15s ease; transform: scale(1.015); }
+.drag-hint { margin: -6px 0 0; font-size: 13px; color: var(--muted); }
+.list.no-drag + .drag-hint, .drag-hint[hidden] { display: none; }
 .card.settle { transition: transform .18s ease; }
 body.is-dragging { user-select: none; -webkit-user-select: none; }
 .card.is-deal { border-color: color-mix(in srgb, var(--good) 55%, var(--line)); box-shadow: inset 4px 0 0 var(--good); }
@@ -213,8 +212,6 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   .price .low { font-size: 24px; }
   .price .at { grid-column: 2; grid-row: 1; }
   .foot .when { flex-basis: 100%; }
-  .card { padding-left: 36px; }
-  .grip { width: 30px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .card.settle { transition: none; }
@@ -363,6 +360,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
       <button class="chipbtn" id="only-deals" type="button" aria-pressed="false">Alleen onder doelprijs</button>
     </div>
     <ul class="list" id="list"></ul>
+    <p class="drag-hint" id="drag-hint">Sleep een kaart om de volgorde te veranderen. Op je telefoon: houd hem even vast en sleep dan. Met het toetsenbord: kies een kaart met Tab en gebruik de pijltjes omhoog en omlaag.</p>
     <div class="empty-state" id="empty" hidden>
       <strong>Nog geen alerts</strong>
       <span>Zoek hierboven een product en klik op Volgen om de laagste prijs bij te houden.</span>
@@ -535,8 +533,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
       ? `<form data-act="save-target"><label class="inline">Doelprijs <input class="money" name="target" inputmode="decimal" value="${it.target != null ? esc(String(it.target).replace(".", ",")) : ""}" placeholder="€ 0,00" autocomplete="off"></label><button class="btn small primary">Bewaar</button><button class="btn small link" type="button" data-act="cancel">Annuleer</button></form>`
       : `<button class="btn small link" type="button" data-act="edit">Doelprijs</button>`;
 
-    return `<li class="card${deal ? " is-deal" : ""}" data-id="${it.id}">
-      <button class="grip" type="button" data-act="grip" aria-label="Verplaats ${esc(name)}. Sleep, of gebruik de pijltjestoetsen omhoog en omlaag." title="Sleep om de volgorde te veranderen"><svg viewBox="0 0 12 20" aria-hidden="true"><circle cx="3" cy="4" r="1.6"/><circle cx="9" cy="4" r="1.6"/><circle cx="3" cy="10" r="1.6"/><circle cx="9" cy="10" r="1.6"/><circle cx="3" cy="16" r="1.6"/><circle cx="9" cy="16" r="1.6"/></svg></button>
+    return `<li class="card${deal ? " is-deal" : ""}" data-id="${it.id}" tabindex="0" aria-label="${esc(name)}" aria-roledescription="versleepbare kaart" aria-describedby="drag-hint">
       ${img}
       <div class="main">
         <h3><a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a></h3>
@@ -565,7 +562,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     if (drag) { renderLater = true; return; }   // never rebuild the list under a finger
     const list = $("list");
     const focusId = document.activeElement?.closest?.(".card")?.dataset.id;
-    const focusAct = document.activeElement?.dataset?.act || (document.activeElement?.name === "target" ? "input" : "");
+    const focusAct = document.activeElement?.classList?.contains("card") ? "card" : document.activeElement?.dataset?.act || (document.activeElement?.name === "target" ? "input" : "");
 
     const shown = items.filter((it) => !onlyDeals || isDeal(it));
     if (sortBy !== "own") shown.sort((a, b) => { const ka = sortKey(a), kb = sortKey(b); return typeof ka === "string" ? ka.localeCompare(kb, "nl") : ka - kb; });
@@ -589,7 +586,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     // keep keyboard focus on the same control after a re-render
     if (focusId) {
       const card = list.querySelector(`.card[data-id="${focusId}"]`);
-      const el = focusAct === "input" ? card?.querySelector("input[name=target]") : card?.querySelector(`[data-act="${focusAct}"]`);
+      const el = focusAct === "card" ? card : focusAct === "input" ? card?.querySelector("input[name=target]") : card?.querySelector(`[data-act="${focusAct}"]`);
       el?.focus();
     }
   }
@@ -784,7 +781,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     } catch (err) { toast(err.message); }
   });
 
-  // ---------- your own order: drag the grip, or use the arrow keys on it ----------
+  // ---------- your own order: drag a card anywhere, or use the arrow keys on a focused card ----------
   // Dragging while another sort is chosen starts from what you see and switches to "Eigen volgorde".
   async function saveOrder(ids, movedId) {
     const byId = new Map(items.map((it) => [it.id, it]));
@@ -799,28 +796,55 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   const shownIds = () => [...$("list").querySelectorAll(".card")].map((c) => +c.dataset.id);
 
   $("list").addEventListener("keydown", (e) => {
-    const grip = e.target.closest(".grip");
-    if (!grip || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    const el = e.target;
+    if (!el.classList?.contains("card") || (e.key !== "ArrowUp" && e.key !== "ArrowDown") || $("list").classList.contains("no-drag")) return;
     e.preventDefault();
-    const id = +grip.closest(".card").dataset.id;
+    const id = +el.dataset.id;
     const ids = shownIds(), i = ids.indexOf(id), j = i + (e.key === "ArrowUp" ? -1 : 1);
     if (j < 0 || j >= ids.length) return;
     [ids[i], ids[j]] = [ids[j], ids[i]];
-    saveOrder(ids, id).then(() => $("list").querySelector(`.card[data-id="${id}"] .grip`)?.focus());
-    $("list").querySelector(`.card[data-id="${id}"] .grip`)?.focus();
+    const refocus = () => $("list").querySelector(`.card[data-id="${id}"]`)?.focus();
+    saveOrder(ids, id).then(refocus);
+    refocus();
   });
 
+  // Mouse: dragging starts once the pointer moves a few pixels, so a plain click still works.
+  // Touch: hold the card for a moment first, so swiping still scrolls the page.
+  const NO_DRAG = "a, button, input, select, textarea, label, form, summary, [contenteditable]";
+  const HOLD_MS = 350, MOVE_PX = 6;
+  let press = null;                  // a pointer that is down on a card but not dragging yet
   $("list").addEventListener("pointerdown", (e) => {
-    const grip = e.target.closest(".grip");
-    if (!grip || e.button > 0 || drag) return;
-    e.preventDefault();
-    const el = grip.closest(".card");
+    const el = e.target.closest(".card");
+    if (!el || drag || press || e.button > 0 || e.target.closest(NO_DRAG) || $("list").classList.contains("no-drag")) return;
+    press = { el, pid: e.pointerId, x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse" };
+    if (press.touch) {
+      press.timer = setTimeout(() => { if (press) { navigator.vibrate?.(15); startDrag(press.y); } }, HOLD_MS);
+      el.classList.add("lifting");
+    } else e.preventDefault();       // no text selection while dragging with the mouse
+  });
+  function cancelPress() {
+    if (!press) return;
+    clearTimeout(press.timer);
+    press.el.classList.remove("lifting");
+    press = null;
+  }
+  function startDrag(y) {
+    const { el } = press;
+    clearTimeout(press.timer);
+    el.classList.remove("lifting");
+    press = null;
     const r = el.getBoundingClientRect();
-    drag = { el, grip, id: +el.dataset.id, grabY: e.clientY - r.top, y: e.clientY, before: shownIds().join(), scroll: 0 };
+    drag = { el, id: +el.dataset.id, grabY: y - r.top, y, before: shownIds().join(), scroll: 0, moved: false };
     el.classList.add("dragging");
     document.body.classList.add("is-dragging");
     drag.timer = setInterval(() => { if (drag.scroll) { scrollBy(0, drag.scroll); follow(); } }, 16);
-  });
+  }
+  // Once a card is lifted, a finger moves the card instead of the page.
+  addEventListener("touchmove", (e) => { if (drag) e.preventDefault(); }, { passive: false });
+  addEventListener("contextmenu", (e) => { if (drag || press?.touch) e.preventDefault(); });
+  // A click that ends a drag should not also do something.
+  addEventListener("click", (e) => { if (justDragged) { e.preventDefault(); e.stopPropagation(); justDragged = false; } }, true);
+  let justDragged = false;
 
   // Move the card to the slot under the pointer, and keep it under the pointer.
   function follow() {
@@ -837,14 +861,23 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   }
   // Listen on the window: moving the card in the list would otherwise lose the pointer.
   addEventListener("pointermove", (e) => {
+    if (press && e.pointerId === press.pid) {
+      const far = Math.hypot(e.clientX - press.x, e.clientY - press.y) > MOVE_PX;
+      if (far && press.touch) cancelPress();          // the finger is scrolling, not holding
+      else if (far) startDrag(press.y);
+    }
     if (!drag) return;
     drag.y = e.clientY;
+    drag.moved = true;
     const edge = 70;
     drag.scroll = e.clientY < edge ? -Math.ceil((edge - e.clientY) / 6) : e.clientY > innerHeight - edge ? Math.ceil((e.clientY - innerHeight + edge) / 6) : 0;
     follow();
   });
   function endDrag() {
+    cancelPress();
     if (!drag) return;
+    justDragged = drag.moved;
+    setTimeout(() => { justDragged = false; }, 0);
     const { el, id, before, timer } = drag;
     clearInterval(timer);
     el.classList.add("settle");

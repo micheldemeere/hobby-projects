@@ -440,7 +440,7 @@ vec3 spikeScene(vec2 p, int s, float t){
   float base = r;
   if (s == 10) { vec2 f = vec2(0.0, 0.14); base = sqrt(length(p - f) * length(p + f)); }   // Twin Rings: two centres
   else if (s == 11) { base = (abs(p.x) + abs(p.y)) * 0.75; }                             // Spike Diamond
-  float freq = 7.0, speed = 1.1;
+  float freq = 7.0, speed = 1.5;
   float v0 = base * freq - t * speed;
   float ring = floor(v0 + 0.25);                       // which ring (changes in the middle of a black band)
   // sharp triangular teeth of random height, at two sizes
@@ -463,7 +463,7 @@ float hardEdge(float v){ float fw = fwidth(v) + 1e-5; return mix(smoothstep(-fw,
 vec3 zigzagSpiral(vec2 p, float t){
   float r = length(p), a = atan(p.y, p.x), lr = log(r + 1e-4);
   float along = a * 24.0 / TAU + lr * 3.0;                         // runs along each arm (24: whole turns)
-  float v = lr * 5.0 + a * 2.0 / TAU - t * 0.6 + tri(along) * (0.16 + uBass * 0.08);
+  float v = lr * 5.0 + a * 2.0 / TAU - t * 1.3 + tri(along) * (0.16 + uBass * 0.08);
   return vec3(hardEdge(sin(TAU * v)));
 }
 // Kaleido Tiles: white six-petal flowers on a honeycomb, with rainbow fringes.
@@ -477,9 +477,9 @@ float flower(vec2 p, float t){
   float r = length(q), a = atan(q.y, q.x);
   // round petals filling the cell, a dark heart with a small turning star in it,
   // and little white stars where three cells meet
-  float petal = r * (1.0 - 0.22 * pow(abs(cos(a * 3.0 + t * 0.2)), 0.6));
+  float petal = r * (1.0 - 0.22 * pow(abs(cos(a * 3.0 + t * 0.8)), 0.6));
   float w = smoothstep(0.37, 0.34, petal) - smoothstep(0.14, 0.11, r);
-  float star = r * (1.0 + 0.9 * pow(abs(cos(a * 3.0 - t * 0.5)), 4.0));
+  float star = r * (1.0 + 0.9 * pow(abs(cos(a * 3.0 - t * 1.5)), 4.0));
   w += smoothstep(0.1, 0.08, star);
   vec2 corner = hexLocal(p + vec2(0.5, 0.2886751));
   float cs = length(corner) * (1.0 + 0.8 * pow(abs(cos(atan(corner.y, corner.x) * 3.0)), 4.0));
@@ -487,7 +487,8 @@ float flower(vec2 p, float t){
   return clamp(w, 0.0, 1.0);
 }
 vec3 kaleidoTiles(vec2 p, float t){
-  p = mat2(cos(t * 0.03), -sin(t * 0.03), sin(t * 0.03), cos(t * 0.03)) * p * (3.4 - uBass * 0.2) + vec2(0.0, t * 0.08);
+  float zm = 3.4 * (1.0 + 0.25 * sin(t * 0.6)) - uBass * 0.3;
+  p = mat2(cos(t * 0.15), -sin(t * 0.15), sin(t * 0.15), cos(t * 0.15)) * p * zm + vec2(0.0, t * 0.7);
   float k = 0.012 + uBeat * 0.02;
   return vec3(flower(p * (1.0 + k), t), flower(p, t), flower(p * (1.0 - k), t));
 }
@@ -497,7 +498,7 @@ float lace(vec2 p, float t){
   float seg = TAU / 10.0;
   float af = abs(mod(a, seg) - seg * 0.5);
   vec2 q = vec2(r, af * r) * 14.0;
-  float f = sin(q.x * 2.2 - t * 1.6) + sin(q.y * 5.0 + q.x * 0.8 - t) + sin(length(q - vec2(3.0, 0.5)) * 3.0 - t * 1.2) + sin(q.y * 9.0 - q.x * 1.5);
+  float f = sin(q.x * 2.2 - t * 3.2) + sin(q.y * 5.0 + q.x * 0.8 - t * 2.0) + sin(length(q - vec2(3.0, 0.5)) * 3.0 - t * 2.4) + sin(q.y * 9.0 - q.x * 1.5 + t * 0.8);
   float m = smoothstep(-0.35, -0.15, f) - smoothstep(0.75, 0.95, f);   // a wide band of the field: dense lace
   return m * smoothstep(0.01, 0.06, r);
 }
@@ -512,8 +513,8 @@ vec3 rayBurst(vec2 p, float t){
   for (int k = 0; k < 3; k++) {
     float off = (float(k) - 1.0) * 0.03;
     float aa = a + off;
-    float jitter = vnoise(aa * 4.0 + t * 0.4) * 0.6;
-    float rays = pow(abs(cos(aa * 12.0 + jitter)), 5.0);
+    float jitter = vnoise(aa * 4.0 + t * 1.2) * 0.6;
+    float rays = pow(abs(cos(aa * 12.0 + jitter + t * 0.3)), 5.0);
     float pulse = 0.55 + 0.45 * sin(r * 18.0 - t * 4.0 + float(k) * 0.4);
     float ringR = 0.08 * (1.0 + uBass * 0.5 + uBeat * 0.3) * (1.0 + float(k - 1) * 0.06);
     float ring = exp(-pow((r - ringR) / 0.018, 2.0));
@@ -536,8 +537,8 @@ float shapeD(vec2 q, int kind, float size, float turn){
 vec3 geoKaleido(vec2 p, float t, float n, float seed){
   float r = length(p), a = atan(p.y, p.x);
   float hw = PI_N(n);
-  float af = abs(mod(a + t * 0.02, 2.0 * hw) - hw) / hw;                    // 0 on a mirror, 1 on the next
-  float u = log(r + 1e-4) / hw * 0.5 - t * 0.35;                                // square-ish cells in log-polar space
+  float af = abs(mod(a + t * 0.08, 2.0 * hw) - hw) / hw;                    // 0 on a mirror, 1 on the next
+  float u = log(r + 1e-4) / hw * 0.5 - t * 1.0;                                 // square-ish cells in log-polar space
   float ci = floor(u), fu = fract(u) - 0.5;
   float d = 1e9;
   for (int k = 0; k < 2; k++) {                                                   // a shape on each wedge edge
@@ -563,7 +564,7 @@ vec3 glowTunnel(vec2 p, float t){
   float base = length(p * vec2(1.0, 0.82));
   float a = atan(p.y, p.x);
   float af = abs(mod(a, TAU * 0.25) - TAU * 0.125) / (TAU * 0.125);
-  float v0 = base * 10.0 - t * 1.1;
+  float v0 = base * 10.0 - t * 1.6;
   float ring = floor(v0 + 0.5);
   float x = af * 24.0;
   float tooth = (1.0 - abs(fract(x) * 2.0 - 1.0)) * (0.4 + 0.6 * hash1(floor(x) + ring * 9.7));

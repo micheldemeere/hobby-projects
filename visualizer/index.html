@@ -72,6 +72,19 @@ body.ui-on .hud > * { pointer-events: auto; }
   white-space: nowrap; max-width: calc(100% - 32px); overflow: hidden; text-overflow: ellipsis;
 }
 .toast.show { opacity: .95; }
+.gate { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(5, 4, 10, .55);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.gate-card { width: min(28rem, 100%); display: grid; gap: 12px; padding: 22px; background: rgba(14, 11, 28, .94);
+  border: 1px solid var(--edge); border-radius: 6px; backdrop-filter: blur(10px); }
+.gate-card h2 { margin: 0; font: 26px/1.05 var(--display); letter-spacing: .06em;
+  background: linear-gradient(90deg, var(--hot), var(--cool)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.gate-card p, .gate-card ol { margin: 0; color: var(--dim); font-size: 12.5px; line-height: 1.55; }
+.gate-card ol { padding-left: 1.2em; color: var(--ink); display: grid; gap: 4px; }
+.gate-card b { color: var(--ink); }
+.gate-card button { justify-self: start; font: 600 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink);
+  background: rgba(255, 79, 216, .18); border: 1px solid var(--hot); padding: 12px 16px; border-radius: 3px; cursor: pointer; }
+.gate-card button:hover { background: rgba(255, 79, 216, .3); }
+.gate-card button:focus-visible { outline: 2px solid var(--cool); outline-offset: 2px; }
 .tap { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none;
   font: 22px/1.3 var(--display); letter-spacing: .2em; text-transform: uppercase; color: var(--ink); text-align: center;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
@@ -148,6 +161,14 @@ body.ui-on .hud > * { pointer-events: auto; }
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="banner" id="banner" role="alert" hidden><span id="bannerText"></span><button id="bannerClose" type="button" aria-label="Dismiss">✕</button></div>
 <div class="tap" id="tap" hidden>Click anywhere to start</div>
+<div class="gate" id="micGate" hidden>
+  <div class="gate-card">
+    <h2 id="gateTitle">Turn on the microphone</h2>
+    <p id="gateText">The visualizer listens to the music around you. Your browser will ask for permission; nothing is recorded or sent anywhere.</p>
+    <ol id="gateSteps" hidden></ol>
+    <button id="gateBtn" type="button">Turn on microphone</button>
+  </div>
+</div>
 
 <script>
 (() => {
@@ -706,6 +727,7 @@ async function startMic(choice, phoneLabel = "") {
       toast("That microphone is gone; using the default");
       return startMic();
     }
+    if (e && (e.name === "NotAllowedError" || e.name === "SecurityError") && window.isSecureContext && !inSandbox()) { showMicGate(true); return; }
     fail(explain(e, "microphone access"), "Mic blocked");
   }
 }
@@ -1880,7 +1902,52 @@ milkCanvas.addEventListener("click", () => {
 });
 syncButtons();
 setTimeout(poke, 50);
-startMic();
+/* Asking for the microphone straight on page load gets the question
+   dismissed, and after a few dismissals browsers stop asking and block it.
+   So the page only asks when you press the button, unless you already
+   allowed it, in which case it starts right away. */
+function browserName() {
+  const ua = navigator.userAgent;
+  if (/Firefox\//.test(ua)) return "firefox";
+  if (/Edg\//.test(ua)) return "edge";
+  if (/Chrome\//.test(ua)) return "chrome";
+  if (/Safari\//.test(ua)) return "safari";
+  return "other";
+}
+const BLOCKED_STEPS = {
+  chrome: ["Click the <b>settings icon</b> (two sliders) at the left of the address bar.", "Set <b>Microphone</b> to <b>Allow</b>, or click <b>Reset permissions</b>.", "Press <b>Try again</b> below."],
+  edge: ["Click the <b>lock icon</b> at the left of the address bar.", "Set <b>Microphone</b> to <b>Allow</b>, or click <b>Reset permissions</b>.", "Press <b>Try again</b> below."],
+  safari: ["In the menu bar choose <b>Safari › Settings for This Website…</b>", "Set <b>Microphone</b> to <b>Allow</b>.", "Press <b>Try again</b> below."],
+  firefox: ["Click the <b>crossed-out microphone</b> at the left of the address bar.", "Remove the block (<b>×</b> next to “Blocked”).", "Press <b>Try again</b> below and choose <b>Allow</b>."],
+  other: ["Open this site's settings from the icon at the left of the address bar.", "Allow the <b>microphone</b>.", "Press <b>Try again</b> below."],
+};
+function showMicGate(blocked) {
+  $("micGate").hidden = false;
+  $("banner").hidden = true;
+  if (!blocked) return;
+  $("gateTitle").textContent = "Microphone is blocked";
+  $("gateText").innerHTML = "Your browser blocked the microphone for this site, so it can't ask again by itself. Allow it like this:";
+  const steps = BLOCKED_STEPS[browserName()].slice();
+  if (/Mac/.test(navigator.platform)) steps.splice(2, 0, "On a Mac, also check <b>System Settings › Privacy &amp; Security › Microphone</b> and switch your browser on.");
+  $("gateSteps").innerHTML = steps.map(st => `<li>${st}</li>`).join("");
+  $("gateSteps").hidden = false;
+  $("gateBtn").textContent = "Try again";
+}
+$("gateBtn").onclick = () => {
+  $("micGate").hidden = true;
+  ensureAudio(); wakeAudio();       // this click also lets the audio start
+  startMic();
+};
+(async () => {
+  let state = "prompt";
+  try {
+    const st = await navigator.permissions.query({ name: "microphone" });
+    state = st.state;
+    st.onchange = () => { if (st.state === "granted" && mode === "none") { $("micGate").hidden = true; startMic(); } };
+  } catch (_) { /* some browsers can't tell; then we ask via the button */ }
+  if (state === "granted") startMic();
+  else showMicGate(state === "denied");
+})();
 })();
 </script>
 </body>

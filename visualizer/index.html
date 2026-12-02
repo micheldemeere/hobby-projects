@@ -404,6 +404,7 @@ precision highp float;
 in vec2 vUv; out vec4 o;
 uniform vec2 uRes;
 uniform float uTime, uBass, uMid, uTreb, uBeat, uSceneA, uSceneB, uMix, uRGB, uDuck, uVoiceY, uTint;
+uniform float uFracA, uFracB;   // fractal depth of each scene (0 = plain)
 const float TAU = 6.2831853;
 // Op art in the spirit of "chromatic infinity" kaleidoscopes: nested star outlines of thin
 // grey-white stripes on black, flowing endlessly into the centre, each stripe edged with
@@ -615,8 +616,20 @@ vec3 scene(vec2 p, int s, float t){
   }
   return c * 0.95;
 }
+// Fractal fold: mirror, shift, turn and enlarge the plane a few times, so every shape
+// reappears inside itself, smaller and smaller, like a fractal kaleidoscope.
+vec2 fractalFold(vec2 p, float depth, float t){
+  for (int i = 0; i < 3; i++) {
+    if (float(i) >= depth) break;
+    p = abs(p) - vec2(0.3, 0.2) * (1.0 + 0.12 * sin(t * 0.15 + float(i) * 1.7) + uBass * 0.08);
+    float a = 0.55 + 0.15 * sin(t * 0.07 + float(i));
+    p = mat2(cos(a), -sin(a), sin(a), cos(a)) * p * 1.4;
+  }
+  return p;
+}
 vec3 look(vec2 p, float t){
-  return mix(scene(p, int(uSceneA + 0.5), t), scene(p, int(uSceneB + 0.5), t), uMix);
+  return mix(scene(fractalFold(p, uFracA, t), int(uSceneA + 0.5), t),
+             scene(fractalFold(p, uFracB, t), int(uSceneB + 0.5), t), uMix);
 }
 void main(){
   vec2 p = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
@@ -1157,7 +1170,6 @@ const MOODS = {
              zoom: [0.95, 0.975], decay: [0.935, 0.955], rot: [-0.015, 0.015], warpAmt: [0.3, 0.9], hue: [0.010, 0.026] },
 };
 const OP_NAMES = ["Chromatic Star", "Bloom", "Hex Star", "Moire Star", "Diamond", "Twist", "Exhale", "Petal Flow", "Spike Rings", "Spike Burst", "Twin Rings", "Spike Diamond", "Zigzag Spiral", "Kaleido Tiles", "Lace", "Ray Burst", "Geo Kaleido", "Geo Stencil", "Glow Tunnel"];
-const OP_MOODS = { chill: [1, 7, 0, 4, 3, 10, 13, 14, 16, 18], groove: [0, 5, 3, 1, 2, 7, 8, 10, 11, 12, 13, 14, 16, 17, 18], intense: [0, 2, 3, 5, 8, 9, 11, 12, 15, 15, 9, 17, 18] };
 function moodPreset(prev) {
   const M = MOODS[mood];
   let waves = M.waves.slice();
@@ -1172,15 +1184,25 @@ function moodPreset(prev) {
     zoom: rnd(...M.zoom), rot: rnd(...M.rot), warpAmt: rnd(...M.warpAmt), decay: rnd(...M.decay),
     hue: rnd(...M.hue) * (Math.random() < 0.3 ? -1 : 1),
     glow: rnd(0.3, 0.75), drift: pick([0, 1, 2]),
-    opScene: (() => { const c = OP_MOODS[mood].filter(v => v !== prev?.opScene); return pick(c.length ? c : OP_MOODS[mood]); })(),
+    opScene: nextOpScene(prev?.opScene),
+    opFrac: pick([0, 0, 1, 1, 2, 3]),
     opRGB: mood === "intense" ? rnd(0.5, 1) : mood === "groove" ? rnd(0, 0.6) : 0,
     opTint: Math.random() < (mood === "chill" ? 0.15 : 0.3) ? rnd(0.3, 0.8) : 0,
   };
 }
 const opScene = p => p.opScene ?? (p.warp % OP_NAMES.length);
+// All op art scenes are dealt like a shuffled deck: each one comes up once before any repeats,
+// and never twice in a row.
+let opDeck = [];
+function nextOpScene(not) {
+  if (!opDeck.length) opDeck = OP_NAMES.map((_, i) => i).sort(() => Math.random() - 0.5);
+  let i = opDeck.pop();
+  if (i === not && opDeck.length) { const j = opDeck.pop(); opDeck.unshift(i); i = j; }
+  return i;
+}
 function presetName(p) {
   if (style === "milk") return milkName ? "Milkdrop · " + milkName : "Milkdrop";
-  if (style === "op") return ["Op Art", OP_NAMES[opScene(p)], p.opRGB > 0.3 ? "RGB" : ""].filter(Boolean).join(" · ");
+  if (style === "op") return ["Op Art", OP_NAMES[opScene(p)], p.opFrac ? "Fractal " + p.opFrac : "", p.opRGB > 0.3 ? "RGB" : ""].filter(Boolean).join(" · ");
   return [PIXEL_NAMES[p.pix || 0], COLOR_NAMES[p.color], SYM_NAMES[p.sym], WARP_NAMES[p.warp], WAVE_NAMES[p.waveStyle]].filter(Boolean).join(" · ");
 }
 
@@ -1821,6 +1843,8 @@ function drawOpArt(t, c, mixNow, dt) {
   gl.uniform1f(O.uBeat, bands.beat * c);
   gl.uniform1f(O.uSceneA, opScene(morph.from));
   gl.uniform1f(O.uSceneB, opScene(morph.to));
+  gl.uniform1f(O.uFracA, morph.from.opFrac || 0);
+  gl.uniform1f(O.uFracB, morph.to.opFrac || 0);
   gl.uniform1f(O.uMix, mixNow);
   gl.uniform1f(O.uRGB, ease(morph.from.opRGB || 0, morph.to.opRGB || 0, mixNow) * (calm ? 0.3 : 1));
   gl.uniform1f(O.uTint, ease(morph.from.opTint || 0, morph.to.opTint || 0, mixNow));

@@ -406,6 +406,7 @@ uniform vec2 uRes;
 uniform float uTime, uBass, uMid, uTreb, uBeat, uSceneA, uSceneB, uMix, uRGB, uDuck, uVoiceY, uTint;
 uniform float uFracA, uFracB;   // fractal depth of each scene (0 = plain)
 uniform float uWipe;            // shape the next scene grows in through
+uniform float uBeats;           // beat counter: the emitter scenes switch mirror shape on it
 const float TAU = 6.2831853;
 // Op art in the spirit of "chromatic infinity" kaleidoscopes: nested star outlines of thin
 // grey-white stripes on black, flowing endlessly into the centre, each stripe edged with
@@ -578,8 +579,10 @@ vec3 glowTunnel(vec2 p, float t){
   float fw = fwidth(v);
   return mix(c, vec3(0.35, 0.3, 0.2), smoothstep(0.25, 0.5, fw));
 }
+vec3 emitScene(vec2 p, int id, float t);
 // One scene: returns the colour (each channel a hair out of phase for the rainbow fringes).
 vec3 scene(vec2 p, int s, float t){
+  if (s >= 19) return emitScene(p, s - 19, t);
   if (s == 16) return geoKaleido(p, t, 8.0, 0.0);
   if (s == 17) return geoKaleido(p, t, 12.0, 41.0);
   if (s == 18) return glowTunnel(p, t);
@@ -628,6 +631,79 @@ vec2 fractalFold(vec2 p, float depth, float t){
     p = mat2(cos(a), -sin(a), sin(a), cos(a)) * p * 1.4;
   }
   return p;
+}
+// Emitter scenes (19-48): figures pour out of the centre like a tunnel, in black and white.
+// One generator, 30 presets: each picks a figure, a second figure to morph into, how many
+// points it has, three mirror symmetries that take turns on the beat, a drawing mode,
+// a spiral twist, a fractal depth, the ring density and the direction they travel.
+//                      0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29
+const float EK [30] = float[30](1.,2.,3.,4.,5.,6.,7.,8.,9.,1.,1.,1.,2.,3.,1.,1.,0.,3.,2.,1.,2.,6.,2.,4.,5.,1.,2.,3.,7.,2.);
+const float EK2[30] = float[30](1.,2.,3.,4.,5.,6.,7.,8.,9.,1.,1.,1.,2.,3.,1.,2.,9.,0.,2.,1.,2.,6.,2.,4.,5.,1.,2.,6.,3.,1.);
+const float EM [30] = float[30](6.,5.,6.,12.,8.,5.,3.,7.,9.,5.,3.,8.,6.,8.,6.,6.,7.,10.,7.,6.,5.,9.,8.,10.,12.,6.,7.,12.,5.,6.);
+const float EN1[30] = float[30](6.,5.,6.,12.,8.,5.,3.,7.,9.,5.,3.,8.,6.,8.,6.,6.,7.,10.,7.,6.,5.,9.,8.,10.,12.,6.,7.,12.,5.,6.);
+const float EN2[30] = float[30](12.,10.,9.,6.,16.,10.,6.,14.,6.,10.,6.,16.,12.,16.,12.,12.,14.,5.,14.,12.,10.,3.,16.,5.,6.,12.,14.,6.,10.,12.);
+const float EN3[30] = float[30](3.,15.,12.,9.,5.,15.,9.,3.,18.,5.,9.,4.,9.,5.,3.,9.,5.,15.,21.,3.,15.,9.,5.,15.,9.,3.,7.,9.,15.,9.);
+const float EMI[30] = float[30](1.,1.,1.,0.,1.,0.,1.,1.,1.,0.,1.,1.,1.,1.,1.,1.,1.,1.,1.,0.,0.,1.,1.,0.,1.,1.,1.,0.,1.,1.);
+const float EMO[30] = float[30](0.,1.,0.,0.,1.,0.,0.,3.,0.,2.,0.,1.,0.,0.,3.,4.,4.,0.,1.,0.,1.,0.,2.,0.,3.,3.,0.,4.,4.,4.);
+const float ETW[30] = float[30](0.,0.,0.,.3,0.,1.2,0.,0.,0.,0.,.6,0.,0.,0.,0.,0.,0.,0.,0.,1.8,2.5,0.,0.,0.,0.,.4,0.,1.,0.,.5);
+const float EFR[30] = float[30](0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,1.,2.,1.,0.,0.,0.,0.,0.,0.,0.,0.,2.,0.,0.,0.,0.,0.,2.);
+const float EDE[30] = float[30](4.,5.,4.,5.,6.,3.5,4.,4.,5.,4.,4.5,7.,4.,4.,5.,4.,4.,3.,6.,4.,6.,4.,4.,4.,5.,3.,5.,4.,4.,4.);
+const float ESP[30] = float[30](1.,1.2,-1.,1.,1.4,1.,1.,1.,1.1,1.,1.2,1.,1.,1.,1.,1.,1.2,1.6,1.5,1.,1.,-1.2,1.,1.,1.5,1.,-1.,1.3,1.,1.2);
+const float EIN[30] = float[30](0.,0.,0.,0.,0.,1.,0.,0.,0.,0.,0.,0.,0.,1.,0.,0.,0.,1.,0.,0.,0.,1.,0.,0.,0.,1.,0.,0.,0.,1.);
+// Radius of a unit figure at angle a: 0 circle, 1 polygon, 2 star, 3 flower, 4 gear,
+// 5 spikes, 6 lobes, 7 cross, 8 wave, 9 zigzag star.
+float figR(float a, float kind, float m, float ring){
+  float seg = TAU / m, x = abs(mod(a, seg) - seg * 0.5) / (seg * 0.5);   // 0 at a point, 1 between
+  int k = int(kind + 0.5);
+  if (k == 1) return cos(3.14159265 / m) / cos(x * seg * 0.5);
+  if (k == 2) return 0.5 + 0.5 * pow(1.0 - x, 1.4);
+  if (k == 3) return 0.62 + 0.38 * sqrt(max(0.0, cos(x * 1.5707963)));
+  if (k == 4) return 0.8 + 0.2 * smoothstep(0.45, 0.55, 1.0 - x);
+  if (k == 5) return 0.55 + 0.45 * pow(1.0 - x, 4.0);
+  if (k == 6) return 0.72 + 0.28 * cos(x * 3.14159265);
+  if (k == 7) return mix(1.0, 0.42, smoothstep(0.28, 0.4, x));
+  if (k == 8) return 1.0 + 0.14 * sin(a * m + ring * 1.7);
+  if (k == 9) return 0.7 + 0.3 * abs(fract((1.0 - x) * 1.5) * 2.0 - 1.0);
+  return 1.0;
+}
+float emitBand(float s, float mode){
+  float f = fract(s), w = fwidth(s) + 1e-4;
+  if (mode == 1.0) return 1.0 - smoothstep(0.07, 0.07 + w, abs(f - 0.5));             // thin lines
+  if (mode == 3.0) return 1.0 - smoothstep(0.06, 0.06 + w, min(abs(f - 0.3), abs(f - 0.7)));  // double lines
+  return smoothstep(-w, w, abs(f - 0.5) - 0.25);                                        // filled bands
+}
+vec3 emitScene(vec2 p, int id, float t){
+  if (EFR[id] > 0.0) p = fractalFold(p, EFR[id], t);
+  float r = max(length(p), 1e-4), lr = log(r);
+  float a = atan(p.y, p.x) + ETW[id] * lr + t * 0.04;
+  // the mirror shape changes on every beat: three symmetries take turns
+  int b = int(mod(uBeats, 3.0));
+  float n = b == 0 ? EN1[id] : b == 1 ? EN2[id] : EN3[id];
+  float seg = TAU / n, m = EM[id];
+  if (EMI[id] > 0.5) a = abs(mod(a, seg) - seg * 0.5);   // mirror kaleidoscope: a new shape every beat
+  else if (b == 1) m *= 2.0;                              // rotating figures: double their points on the beat
+  float dens = EDE[id] * (1.0 + uBass * 0.15);
+  float ring = lr * dens - t * ESP[id];
+  float fr = figR(a, EK[id], m, ring);
+  if (EMO[id] == 4.0) {
+    // every ring morphs into the next figure: different shapes keep coming out of the centre
+    float k = 0.5 + 0.5 * cos(ring * 3.14159265);
+    fr = mix(fr, figR(a, EK2[id], m, ring), k);
+  }
+  float s = (lr - log(fr)) * dens - t * ESP[id];
+  vec3 sv = s + vec3(-1.0, 0.0, 1.0) * uRGB * 0.12 * r;      // a hair of colour fringe when RGB is on
+  float mode = EMO[id] == 4.0 ? 0.0 : EMO[id];
+  vec3 v = vec3(emitBand(sv.r, mode), emitBand(sv.g, mode), emitBand(sv.b, mode));
+  if (mode == 2.0) {
+    // checkerboard: bands crossed with wedges
+    float w = (a / seg) * (EMI[id] > 0.5 ? 4.0 : 1.0);
+    float sec = smoothstep(-fwidth(w), fwidth(w), abs(fract(w) - 0.5) - 0.25);
+    v = abs(v - sec);
+  }
+  if (EIN[id] > 0.5) v = 1.0 - v;
+  v = mix(v, vec3(0.5), smoothstep(0.3, 0.9, fwidth(s)));   // the far centre melts to grey, no aliasing
+  v *= 0.9 + uBeat * 0.1;
+  return v * 0.95;
 }
 // The next scene doesn't fade in: it grows out of the centre inside a shape (a star,
 // diamond, flower, circle or a set of rings), with a bright edge, until it fills the screen.
@@ -927,7 +1003,7 @@ navigator.mediaDevices?.addEventListener?.("devicechange", () => {
 
 /* Band levels and beat detection. Levels are relative to a slow running average,
    so a quiet song and a loud song both drive the visuals the same amount. */
-const bands = { bass: 0, mid: 0, treb: 0, bassRel: 0, midRel: 0, trebRel: 0, beat: 0 };
+const bands = { bass: 0, mid: 0, treb: 0, bassRel: 0, midRel: 0, trebRel: 0, beat: 0, loud: 0 };
 const avg = { bass: 0.1, mid: 0.1, treb: 0.1 };
 let lastBeat = 0;
 function bandAvg(lo, hi) { let s = 0; for (let k = lo; k < hi; k++) s += freq[k]; return s / ((hi - lo) * 255); }
@@ -937,6 +1013,7 @@ function analyse(now) {
     bands.bass = bands.mid = bands.treb = 0;
     bands.bassRel = bands.midRel = bands.trebRel = 0;
     bands.beat *= 0.9;
+    bands.loud *= 0.97;
     return false;
   }
   analyser.getByteFrequencyData(freq);
@@ -951,6 +1028,7 @@ function analyse(now) {
     bands[k + "Rel"] = Math.min(3, v / Math.max(avg[k], 0.02));
   }
   bands.beat *= 0.86;
+  bands.loud += ((b + m + t) / 3 - bands.loud) * 0.03;   // absolute loudness, ~0.5 s memory
   if (bands.bassRel > 1.28 && b > 0.18 && now - lastBeat > 280) {
     lastBeat = now; bands.beat = 1; onBeat(now);
   }
@@ -1168,7 +1246,7 @@ function trackMood(now, b, m, t) {
   if (moodCandidate !== mood && now - moodSince > 4000) {
     mood = moodCandidate;
     $("mood").textContent = mood;
-    if (auto) nextPreset(now, { quiet: true, dur: mood === "chill" ? 5 : 2.5 });
+    if (auto && life > 0.1) nextPreset(now, { quiet: true, dur: mood === "chill" ? 5 : 2.5 });
   }
 }
 
@@ -1199,7 +1277,8 @@ const MOODS = {
   intense: { warps: [12, 0, 4, 12, 11, 10, 0], waves: [12, 13, 14, 15, 12, 15, 3, 4, 19, 20, 18], sym: [0, 0, 0, 3, 5, 2], color: [0, 0, 1, 2, 4], pix: [0, 0, 0, 1, 4, 4, 3],
              zoom: [0.95, 0.975], decay: [0.935, 0.955], rot: [-0.015, 0.015], warpAmt: [0.3, 0.9], hue: [0.010, 0.026] },
 };
-const OP_NAMES = ["Chromatic Star", "Bloom", "Hex Star", "Moire Star", "Diamond", "Twist", "Exhale", "Petal Flow", "Spike Rings", "Spike Burst", "Twin Rings", "Spike Diamond", "Zigzag Spiral", "Kaleido Tiles", "Lace", "Ray Burst", "Geo Kaleido", "Geo Stencil", "Glow Tunnel"];
+const OP_NAMES = ["Chromatic Star", "Bloom", "Hex Star", "Moire Star", "Diamond", "Twist", "Exhale", "Petal Flow", "Spike Rings", "Spike Burst", "Twin Rings", "Spike Diamond", "Zigzag Spiral", "Kaleido Tiles", "Lace", "Ray Burst", "Geo Kaleido", "Geo Stencil", "Glow Tunnel",
+  "Hex Tunnel", "Star Gate", "Flower Well", "Gear Drive", "Spike Bloom", "Lobe Vortex", "Tri Cross", "Wave Rings", "Zigzag Star", "Penta Dive", "Tri Tunnel", "Octa Gate", "Fractal Star", "Fractal Flower", "Fractal Hex", "Alternating", "Morph Gate", "Outward Bloom", "Pulse Star", "Spiral Hex", "Spiral Star", "Inverse Lobe", "Checker Star", "Gear Fractal", "Spike Tunnel", "Double Hex", "Heptagram", "Petal Storm", "Mixed Gate", "Deep Fractal"];
 function moodPreset(prev) {
   const M = MOODS[mood];
   let waves = M.waves.slice();
@@ -1207,6 +1286,8 @@ function moodPreset(prev) {
   if (feat.bright > 0.8) waves.push(9, 10);                             // bright, airy sound: blooms and fireflies
   if (voice.active) waves = [9, 8, 1, 16, 10, 2, 9];                      // singing: flowing, vocal-friendly shapes
   const choose = (arr, not) => { const c = arr.filter(v => v !== not); return pick(c.length ? c : arr); };
+  const opSc = nextOpScene(prev?.opScene);
+  const emit = opSc >= 19;   // emitter tunnels: keep the centre, mostly black and white
   return {
     warp: choose(M.warps, prev?.warp),
     waveStyle: choose(waves, prev?.waveStyle),
@@ -1214,11 +1295,11 @@ function moodPreset(prev) {
     zoom: rnd(...M.zoom), rot: rnd(...M.rot), warpAmt: rnd(...M.warpAmt), decay: rnd(...M.decay),
     hue: rnd(...M.hue) * (Math.random() < 0.3 ? -1 : 1),
     glow: rnd(0.3, 0.75), drift: pick([0, 1, 2]),
-    opScene: nextOpScene(prev?.opScene),
+    opScene: opSc,
     opWipe: Math.floor(Math.random() * 5),
-    opFrac: pick([0, 0, 1, 1, 2, 3]),
-    opRGB: mood === "intense" ? rnd(0.5, 1) : mood === "groove" ? rnd(0, 0.6) : 0,
-    opTint: Math.random() < (mood === "chill" ? 0.15 : 0.3) ? rnd(0.3, 0.8) : 0,
+    opFrac: emit ? pick([0, 0, 0, 1]) : pick([0, 0, 1, 1, 2, 3]),
+    opRGB: (mood === "intense" ? rnd(0.5, 1) : mood === "groove" ? rnd(0, 0.6) : 0) * (emit ? 0.4 : 1),
+    opTint: !emit && Math.random() < (mood === "chill" ? 0.15 : 0.3) ? rnd(0.3, 0.8) : 0,
   };
 }
 const opScene = p => p.opScene ?? (p.warp % OP_NAMES.length);
@@ -1289,6 +1370,7 @@ let calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let beatsSincePreset = 0;
 let beatGap = 0.5;          // running estimate of seconds between beats
 let lastBeatAt = 0;
+let beatCount = 0;          // every beat flips the mirror shape of the op art emitters
 
 /* Auto-cycle: every few beats the picture starts melting into the next one,
    taking about four beats to do it, so it never stands still. */
@@ -1296,6 +1378,7 @@ function onBeat(now) {
   const gap = (now - lastBeatAt) / 1000;
   if (gap > 0.25 && gap < 1.5) beatGap += (gap - beatGap) * 0.2;
   lastBeatAt = now;
+  beatCount++;
   beatTimes.push(now);
   beatsSincePreset++;
   const every = calm ? 16 : style === "op" ? 4 : 8;   // op art changes scene every 4 beats
@@ -1305,9 +1388,10 @@ function onBeat(now) {
 }
 /* With no clear beat (quiet or ambient music), keep drifting on a timer. */
 function autoTick(now) {
-  if (!auto || morph.mix < 1) return;
+  if (!auto || morph.mix < 1 || life < 0.1) return;   // silence: no scene changes either
   const noBeat = now - lastBeatAt > 3000;
-  if (noBeat && now - presetStart > (calm ? 16000 : 9000)) nextPreset(now, { quiet: true, dur: calm ? 5 : 3 });
+  const hush = bands.loud < 0.03;   // (almost) silent: let a scene linger
+  if (noBeat && now - presetStart > (calm || hush ? 16000 : 9000)) nextPreset(now, { quiet: true, dur: calm || hush ? 5 : 3 });
 }
 
 /* ------------------------------------------------------------------ *
@@ -1837,9 +1921,9 @@ function loadMilkPreset(blend) {
   milkName = milkBag.pop();
   milkVis.loadPreset(milkPresets[milkName], calm ? Math.max(blend, 4) : blend);
 }
-function drawMilk() {
+function drawMilk(elapsed) {
   if (!milkVis) return;
-  milkVis.render();
+  milkVis.render({ elapsedTime: elapsed });
   // the voice steps in front: dim Milkdrop while someone sings
   const dim = 1 - voice.amt * 0.55;
   milkCanvas.style.filter = dim < 0.99 ? `brightness(${dim.toFixed(2)})` : "";
@@ -1864,7 +1948,7 @@ function drawOpArt(t, c, mixNow, dt) {
              : mood === "intense" ? 4.0 : mood === "groove" ? 2.8 : 1.6;
   opKick = Math.max(opKick * Math.pow(0.02, dt), bands.beat);        // a beat jumps to 1, then decays fast
   opBass += (Math.max(0, bands.bassRel - 0.8) - opBass) * Math.min(1, dt * 4);
-  const speed = base * (1 + opBass * 0.6) * (1 + opKick * 1.6) * (calm ? 0.35 : 1);
+  const speed = base * life * (1 + opBass * 0.6) * (1 + opKick * 1.6) * (calm ? 0.35 : 1);
   opTime += dt * speed;
   gl.uniform2f(O.uRes, W, H);
   gl.uniform1f(O.uTime, opTime);
@@ -1877,6 +1961,8 @@ function drawOpArt(t, c, mixNow, dt) {
   gl.uniform1f(O.uFracA, morph.from.opFrac || 0);
   gl.uniform1f(O.uFracB, morph.to.opFrac || 0);
   gl.uniform1f(O.uWipe, morph.to.opWipe ?? 1);
+  if (!hasBeat && life > 0.3 && now - lastSymAt > 6000) { beatCount++; lastSymAt = now; }   // no beat: turn on a timer
+  gl.uniform1f(O.uBeats, beatCount);
   gl.uniform1f(O.uMix, mixNow);
   gl.uniform1f(O.uRGB, ease(morph.from.opRGB || 0, morph.to.opRGB || 0, mixNow) * (calm ? 0.3 : 1));
   gl.uniform1f(O.uTint, ease(morph.from.opTint || 0, morph.to.opTint || 0, mixNow));
@@ -1885,6 +1971,7 @@ function drawOpArt(t, c, mixNow, dt) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 let opTime = 0, opBass = 0, opKick = 0;
+let life = 1, psyTime = 0, lastSymAt = 0;
 function updateMeters() {
   meterBars[0].style.height = 2 + Math.min(24, bands.bass * 34) + "px";
   meterBars[1].style.height = 2 + Math.min(24, bands.mid * 44) + "px";
@@ -1898,6 +1985,13 @@ function frame(now) {
   const hasAudio = mode !== "none";
   autoTick(now);
   const mixNow = morphMix(now);
+  // "life": 1 while music plays, gliding to 0 (standing still) when it goes quiet or stops.
+  // Quiet music slows everything right down; silence freezes it. Wakes up fast when sound returns.
+  const loud = Math.min(1, Math.max(0, (bands.loud - 0.02) / 0.08));
+  const lifeTarget = !hasAudio ? 0.6 : now - lastBeatAt < 3000 ? 0.35 + 0.65 * loud : 0.6 * loud * loud;
+  life += (lifeTarget - life) * Math.min(1, dt * (lifeTarget < life ? 1 : 3));
+  if (life < 0.003) life = lifeTarget < 0.003 ? 0 : life;
+  psyTime += dt * life;
 
   const k = 1 - Math.pow(0.02, dt);  // ~frame-rate independent easing
   for (const key of ["zoom", "rot", "warpAmt", "decay", "hue", "glow"]) live[key] = ease(live[key], preset[key], k);
@@ -1905,7 +1999,7 @@ function frame(now) {
   hueBase += (calm ? 8 : 25) * dt + bands.trebRel * 10 * dt * c;
 
   if (style === "milk") {
-    drawMilk();
+    if (life > 0.01) drawMilk(dt * life);   // silent: the last frame simply stays
     drawVoice(t, dt);
     updateMeters();
     requestAnimationFrame(frame);
@@ -1919,6 +2013,12 @@ function frame(now) {
     return;
   }
 
+  if (life < 0.01 && morph.mix >= 1) {   // silence: the picture holds still
+    drawVoice(t, dt);
+    updateMeters();
+    requestAnimationFrame(frame);
+    return;
+  }
   sampleWave(t, hasAudio);
   drawWaves(t, dt);
   gl.bindTexture(gl.TEXTURE_2D, waveTex);
@@ -1937,7 +2037,7 @@ function frame(now) {
   const U = warpProg.u;
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.tex); gl.uniform1i(U.uPrev, 0);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, waveTex); gl.uniform1i(U.uWave, 1);
-  gl.uniform1f(U.uTime, t);
+  gl.uniform1f(U.uTime, psyTime);
   gl.uniform1f(U.uBass, bands.bassRel * c);
   gl.uniform1f(U.uMid, bands.midRel * c);
   gl.uniform1f(U.uTreb, bands.trebRel * c);
@@ -1975,7 +2075,7 @@ function frame(now) {
   gl.uniform1f(S.uVoiceY, 0.5);
   gl.uniform1f(S.uBeat, bands.beat * c);
   gl.uniform1f(S.uAspect, aspect);
-  gl.uniform1f(S.uTime, t);
+  gl.uniform1f(S.uTime, psyTime);
   gl.uniform1f(S.uAberr, calm ? 0.002 : 0.003 + bands.beat * 0.018);
   gl.uniform1f(S.uGlow, live.glow * (calm ? 0.5 : 1));
   gl.drawArrays(gl.TRIANGLES, 0, 3);

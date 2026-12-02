@@ -477,6 +477,7 @@ function refresh_product(array $alert, bool $debug = false): array {
         'bytes' => strlen($page['body']), 'cookie' => tweakers_cookie() !== '', 'how' => $parsed['how'] ?? [],
         'title' => preg_match('~<title[^>]*>(.*?)</title>~is', $page['body'], $m) ? trim(html_entity_decode($m[1])) : '',
         'history' => $histLog,
+        'chart_hints' => chart_hints($page['body']),
     ];
     return $data;
 }
@@ -578,13 +579,22 @@ function tweakers_history(int $id, string $slug, ?float $now, array &$log): arra
             $avg = array_sum($days) / count($days);
             return $avg > $now * 0.2 && $avg < $now * 5;
         });
-        $log[] = ['url' => $url, 'status' => $page['status'], 'bytes' => strlen($page['body']),
+        $log[] = ['url' => $url, 'status' => $page['status'], 'final' => $page['final'], 'bytes' => strlen($page['body']),
+                  'start' => mb_substr(trim(preg_replace('/\s+/', ' ', strip_tags($page['body']))), 0, 200),
+                  'hints' => chart_hints($page['body']),
                   'series' => array_values(array_map(fn($d) => count($d) . ' punten, ' . array_key_first($d) . ' t/m ' . array_key_last($d), $series))];
         if (!$series) continue;
         usort($series, fn($a, $b) => (array_sum($a) / count($a)) <=> (array_sum($b) / count($b)));
         return $series[0];
     }
     return [];
+}
+
+// For debugging: places in a page that look like they lead to a price chart (links, script urls, data attributes).
+function chart_hints(string $html): array {
+    preg_match_all('~[^\s"\'<>]*(?:prijsverloop|price_?chart|pricechart|pricehistory|price-history|chart)[^\s"\'<>]*~i', $html, $m);
+    $out = array_values(array_unique(array_map(fn($x) => mb_substr($x, 0, 160), $m[0])));
+    return array_slice($out, 0, 15);
 }
 
 // All [time, price] series in a text (JSON or HTML with JSON inside), each as ['Y-m-d' => lowest price that day].

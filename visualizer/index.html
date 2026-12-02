@@ -791,7 +791,17 @@ vec3 look(vec2 p0, float t){
   float rn = clamp(r / 0.9, 0.0, 1.0);
   float lumA = dot(a, vec3(0.333)), lumB = dot(b, vec3(0.333));
   float f;
-  if (w == 10) {
+  if (w == 12 || w == 13) {
+    // split rings, like the two-speed splits: soft rings flowing out of the centre, circles (12)
+    // or the figures of both scenes (13); the new scene swells out of the middle of each ring
+    // until the rings meet. Soft edges, no lines.
+    float d = w == 12 ? r : 0.5 * (sA + sB);
+    float z = log(max(d, 1e-5) / 0.02) / log(2.4) - uTime * 0.06;
+    float fr = abs(fract(z) - 0.5) * 2.0;           // 0 in the middle of a ring, 1 at its border
+    float fz = fr * 0.8 + rn * 0.2;
+    float m = smoothstep(fz - 0.18, fz + 0.18, k * 1.36 - 0.18);
+    return mix(a, b, m);
+  } else if (w == 10) {
     // both figures at once: where the new one is white and the old one black, it switches first
     f = 0.5 + 0.5 * (lumA - lumB);
   } else if (w == 11) {
@@ -1402,7 +1412,7 @@ function moodPreset(prev) {
     hue: rnd(...M.hue) * (Math.random() < 0.3 ? -1 : 1),
     glow: rnd(0.3, 0.75), drift: pick([0, 1, 2]),
     opScene: opSc,
-    opWipe: pick([10, 10, 11, 11, 5, 6, 4, 7, 8, 9, 0, 1, 3]),   // 0-4 centre shapes, 5-6 the scenes' own figures, 7-8 circles/diamonds everywhere, 9 spiral arms
+    opWipe: Math.random() < 0.85 ? pick([12, 13]) : pick([10, 11, 4, 7, 9]),   // 0-4 centre shapes, 5-6 the scenes' own figures, 7-8 circles/diamonds everywhere, 9 spiral arms
     opFrac: emit ? pick([0, 0, 0, 1]) : pick([0, 0, 1, 1, 2, 3]),
     opRGB: (mood === "intense" ? rnd(0.5, 1) : mood === "groove" ? rnd(0, 0.6) : 0) * (emit ? 0.4 : 1),
     opTint: !emit && Math.random() < (mood === "chill" ? 0.15 : 0.3) ? rnd(0.3, 0.8) : 0,

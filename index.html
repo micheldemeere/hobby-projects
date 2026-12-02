@@ -110,6 +110,21 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
         </a>
       </li>
       <li>
+        <a class="project" href="visualizer/#op">
+          <canvas class="preview" id="preview-op" width="440" height="330" aria-hidden="true"></canvas>
+          <div class="info">
+            <h3>mDm@ Op Art</h3>
+            <p>De visualizer in zwart-wit: optische illusies die op de muziek bewegen, van hypnotiserende spiralen en moiré tot een dambordtunnel. Ze vloeien op de beat in elkaar over, en de stem verschijnt als golf ervoor.</p>
+            <ul class="tags">
+              <li>Optische illusies</li>
+              <li>WebGL2</li>
+              <li>Microfoon</li>
+            </ul>
+            <span class="go">Open Op Art →</span>
+          </div>
+        </a>
+      </li>
+      <li>
         <a class="project" href="stream/">
           <canvas class="preview" id="preview-stream" width="440" height="330" aria-hidden="true"></canvas>
           <div class="info">
@@ -191,6 +206,34 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   else requestAnimationFrame(frame);
 })();
 
+(() => {
+  // Op Art preview: a black-and-white hypnotic spiral, drawn per pixel at half size.
+  const c = document.getElementById("preview-op");
+  const x = c && c.getContext("2d");
+  if (!x) return;
+  const w = c.width / 2, h = c.height / 2;
+  const buf = document.createElement("canvas"); buf.width = w; buf.height = h;
+  const bx = buf.getContext("2d"), img = bx.createImageData(w, h), d = img.data;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function frame(t) {
+    t /= 1000;
+    const pulse = 1 - 0.06 * Math.pow(Math.max(0, Math.sin(t * 4.1)), 8);
+    for (let j = 0, i = 0; j < h; j++) {
+      for (let k = 0; k < w; k++, i += 4) {
+        const px = (k - w / 2) / h * pulse, py = (j - h / 2) / h * pulse;
+        const r = Math.hypot(px, py), a = Math.atan2(py, px);
+        const v = Math.sin(6 * a + 22 * Math.log(r + 1e-3) - t * 4) > 0 ? 245 : 8;
+        d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+      }
+    }
+    bx.putImageData(img, 0, 0);
+    x.imageSmoothingEnabled = true;
+    x.drawImage(buf, 0, 0, c.width, c.height);
+    if (!still) requestAnimationFrame(frame);
+  }
+  frame(still ? 2000 : 0);
+  if (!still) requestAnimationFrame(frame);
+})();
 (() => {
   // Streaming preview: a wall of coloured tiles that slowly drifts, one lighting up at a time.
   const c = document.getElementById("preview-stream");

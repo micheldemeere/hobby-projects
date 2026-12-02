@@ -13,7 +13,7 @@ It listens through the microphone: the page asks for access as soon as it opens.
 
 ## Two styles
 
-Switch with the **Style** button in the bar or the `O` key; the choice is remembered.
+Switch with the **Style** button in the bar or the `O` key; the choice is remembered. A link can also pick it: `visualizer/#op` opens Op Art, `visualizer/#psychedelic` the psychedelic style.
 
 - **Psychedelic**: the feedback-loop visuals below.
 - **Op Art**: crisp black-and-white optical illusions drawn fresh each frame: Spiral, Moire Rings, Bulge, Flower, Fluid, Tunnel, Moire Grid and Chevrons. The bass makes the pattern pulse, scenes melt into each other on the beat, the mood sets the speed and which scenes appear, and intense music adds RGB colour separation and now and then a colour wash. The voice wave shows on top in both styles. High-contrast moving patterns can be intense to watch; calm mode slows them down.

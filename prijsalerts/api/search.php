@@ -37,11 +37,18 @@ if (!$debug && isset($saved['items']) && ($saved['at'] ?? 0) > time() - SEARCH_F
 
 $base = getenv('TWEAKERS_BASE') ?: 'https://tweakers.net';
 $k = rawurlencode($q);
-// (/pricewatch/zoeken/ answers servers with 418, so the general search is used.)
-$tries = ["$base/zoeken/?keyword=$k&type=pricewatch", "$base/zoeken/?keyword=$k"];
+// Tweakers' search page holds no results itself: its script loads them separately. The addresses its script may
+// use are tried first (as the browser asks: an XMLHttpRequest for JSON), the page itself last, for debug=1.
+// (/pricewatch/zoeken/ answers servers with 418.)
+$tries = [
+    ["$base/xmlhttp/xmlHttp.php?application=tweakbase&type=search&action=pricewatch&keyword=$k&output=json", true],
+    ["$base/ajax/zoeken/pricewatch/?keyword=$k", true],
+    ["$base/ajax/zoeken/?keyword=$k&type=pricewatch", true],
+    ["$base/zoeken/?keyword=$k&type=pricewatch", false],
+];
 $items = []; $log = [];
-foreach ($tries as $url) {
-    $page = fetch_page($url);
+foreach ($tries as [$url, $ajax]) {
+    $page = fetch_page($url, $ajax);
     $all = $page['status'] === 200 ? find_products($page['body']) : [];
     $found = relevant($all, $q);
     $how = 'links';
@@ -153,6 +160,10 @@ function diag(string $body): array {
         'samples' => array_slice(array_values(array_unique($m[0])), 0, 15),
         'around_first' => $first === false ? '' : mb_substr(preg_replace('/\s+/', ' ', substr($t, max(0, $first - 300), 700)), 0, 700),
         'scripts_json' => preg_match_all('~<script[^>]*type="application/(?:ld\+)?json"~i', $body),
+        // Addresses in the page's scripts that look like a search API: where the results really come from.
+        'search_refs' => array_slice(array_values(array_unique(preg_match_all('~["\'](?:https?:)?(?://[a-z0-9.-]+)?/[^"\'\s<>]{0,80}(?:search|zoek|suggest|query)[^"\'\s<>]{0,80}["\']~i', $t, $sr) ? $sr[0] : [])), 0, 25),
+        'script_srcs' => array_slice(preg_match_all('~<script[^>]+src="([^"]+)"~i', $body, $ss) ? $ss[1] : [], 0, 15),
+        'start' => mb_substr(preg_replace('/\s+/', ' ', $body), 0, 400),
     ];
 }
 

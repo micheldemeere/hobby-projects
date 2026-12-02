@@ -408,8 +408,9 @@ uniform float uFracA, uFracB;   // fractal depth of each scene (0 = plain)
 uniform float uWipe;            // shape the next scene grows in through
 uniform float uBeats;           // beat counter: the emitter scenes switch mirror shape on it
 // variations within a scene: spiral twist, ring density, extra fractal folds, inverted, hole size
-uniform float uVTwist, uVDens, uVFold, uVInv, uVHole;
+uniform float uVTwist, uVDens, uVFold, uVInv, uVHole, uVMode;   // uVMode: which music-driven distortion is on
 uniform vec2 uVCenter;          // where the middle is (now and then it wanders with the music)
+float gShape;                   // set by each scene: how far "out" p is along the scene's own figure
 const float TAU = 6.2831853;
 // Op art in the spirit of "chromatic infinity" kaleidoscopes: nested star outlines of thin
 // grey-white stripes on black, flowing endlessly into the centre, each stripe edged with
@@ -456,6 +457,7 @@ vec3 spikeScene(vec2 p, int s, float t){
   float amp = (s == 9 ? 0.7 : 0.45) * (1.0 + uBass * 1.2 + uBeat * 0.8);
   if (s == 9) amp *= 0.6 + 0.6 / (r * 4.0 + 0.5);    // Spike Burst: spikier toward the centre
   float v = v0 + (sp - 0.25) * amp;
+  gShape = base * (1.0 + sp * 0.9);
   float fw = fwidth(v) + 1e-5;
   float bw = smoothstep(-fw, fw, sin(TAU * v));
   return vec3(mix(bw, 0.5, smoothstep(0.25, 0.5, fw)));
@@ -573,6 +575,7 @@ vec3 glowTunnel(vec2 p, float t){
   float x = af * 24.0;
   float tooth = (1.0 - abs(fract(x) * 2.0 - 1.0)) * (0.4 + 0.6 * hash1(floor(x) + ring * 9.7));
   float v = v0 + (pow(tooth, 1.5) - 0.3) * 0.1 * (1.0 + uBass + uBeat * 0.6);
+  gShape = base * (1.0 + pow(tooth, 1.5) * 0.5);
   float e = abs(fract(v) - 0.5) * 2.0;                     // 0 in the middle of a band, 1 in the gap
   vec3 white = vec3(1.0), yellow = vec3(1.0, 0.86, 0.45), orange = vec3(0.95, 0.42, 0.1), green = vec3(0.1, 0.55, 0.25);
   vec3 c = mix(white, yellow, smoothstep(0.0, 0.12, e));
@@ -585,14 +588,15 @@ vec3 glowTunnel(vec2 p, float t){
 vec3 emitScene(vec2 p, int id, float t);
 // One scene: returns the colour (each channel a hair out of phase for the rainbow fringes).
 vec3 scene(vec2 p, int s, float t){
+  gShape = length(p);
   if (s >= 19) return emitScene(p, s - 19, t);
-  if (s == 16) return geoKaleido(p, t, 8.0, 0.0);
-  if (s == 17) return geoKaleido(p, t, 12.0, 41.0);
+  if (s == 16) { gShape = starDist(p, 8.0, 0.6, 1.0, t * 0.08) / 1.3; return geoKaleido(p, t, 8.0, 0.0); }
+  if (s == 17) { gShape = starDist(p, 12.0, 0.5, 1.0, t * 0.08) / 1.25; return geoKaleido(p, t, 12.0, 41.0); }
   if (s == 18) return glowTunnel(p, t);
-  if (s == 12) return zigzagSpiral(p, t);
+  if (s == 12) { gShape = starDist(p, 12.0, 0.5, 0.8, -log(length(p) + 1e-4) * 0.6) / 1.25; return zigzagSpiral(p, t); }
   if (s == 13) return kaleidoTiles(p, t);
-  if (s == 14) return laceScene(p, t);
-  if (s == 15) return rayBurst(p, t);
+  if (s == 14) { gShape = starDist(p, 10.0, 0.6, 2.0, 0.0) / 1.3; return laceScene(p, t); }
+  if (s == 15) { gShape = starDist(p, 16.0, 0.5, 0.5, 0.0) / 1.25; return rayBurst(p, t); }
   if (s >= 8) return spikeScene(p, s, t);
   float n = 8.0, sharp = 1.2, curve = 1.0, freq = 10.0, speed = 1.0, twist = 0.0, layer2 = 0.35, n2 = 16.0, soft = 0.1;
   if (s == 1)      { n = 12.0; sharp = 0.55; curve = 2.2; freq = 11.0; layer2 = 0.25; n2 = 12.0; }          // Bloom: round petals
@@ -607,6 +611,7 @@ vec3 scene(vec2 p, int s, float t){
   float lr = log(length(p) + 1e-4);
   float turn = t * 0.03 + twist * lr;
   float d = starDist(p, n, sharp, curve, turn);
+  gShape = d / (1.0 + sharp * 0.5);
   // A gentle power curve: lines crowd toward the centre and keep flowing into it, but stay
   // visible almost to the middle (a pure log scale would turn a large centre grey).
   float v = pow(d, 0.62) * freq * 1.3 - t * speed;
@@ -709,15 +714,7 @@ vec3 emitScene(vec2 p, int id, float t){
   }
   if (EIN[id] > 0.5) v = 1.0 - v;
   v = mix(v, vec3(0.5), smoothstep(0.3, 0.9, fwidth(lr * dens)));   // the far centre melts to grey, no aliasing
-  // the middle opens into a black hole in the scene's own figure, with a thin bright rim,
-  // growing and shrinking within the scene and breathing with the bass and the beat
-  // every beat the middle pops open (also when there's no hole) and swells with the bass
-  float h = uVHole * (1.0 + uBeat * 0.9 + uBass * 0.3) + uBeat * uBeat * 0.035;
-  if (h > 0.002) {
-    float hd = r / fr, hw = fwidth(hd) * 1.5;
-    v = mix(v, vec3(0.0), smoothstep(h + hw, h - hw, hd));
-    v = mix(v, vec3(1.0), smoothstep(0.004 + hw, 0.0, abs(hd - h)) * 0.9);
-  }
+  gShape = r / fr;
   v *= 0.9 + uBeat * 0.1;
   return v * 0.95;
 }
@@ -735,30 +732,57 @@ float wipeD(vec2 p, int w){
 // pack its rings tighter or looser (r -> r^d keeps the centre), punch in on the beat,
 // and sometimes fold in extra fractal layers.
 vec2 vary(vec2 p){
-  float r = length(p) + 1e-4, lr = log(r);
+  float r = length(p) + 1e-4, lr = log(r), a = atan(p.y, p.x);
+  float mid = clamp(uMid - 1.0, 0.0, 1.5), treb = clamp(uTreb - 1.0, 0.0, 1.5);
+  int m = int(uVMode + 0.5);
+  // music-driven distortions, a different one every few bars
+  if (m == 1) p *= 1.0 + (0.05 + uBass * 0.25 + uBeat * 0.1) * sin(lr * 7.0 - uTime * 2.0);     // ripples run out of the tunnel with the bass
+  else if (m == 2) { float sw = (0.3 + mid * 0.9) * exp(-r * 2.5) * sin(uTime * 0.4); p = mat2(cos(sw), -sin(sw), sin(sw), cos(sw)) * p; }   // the middle swirls with the mids
+  else if (m == 3) p += vec2(sin(p.y * 28.0 + uTime * 3.0), cos(p.x * 28.0 + uTime * 2.3)) * (0.004 + treb * 0.018) * r * 3.0;   // treble shimmer
+  else if (m == 4) { float wa = (0.05 + uBass * 0.15 + uBeat * 0.08) * sin(a * 6.0 + uTime); p *= 1.0 + wa; }   // the whole tunnel wobbles into a flower
+  else if (m == 5) { float sl = floor(lr * 4.0 - uTime * 0.5); float rot = (hash1(sl + floor(uBeats)) - 0.5) * uBeat * 0.9; p = mat2(cos(rot), -sin(rot), sin(rot), cos(rot)) * p; }   // rings jolt round on the beat
+  r = length(p) + 1e-4; lr = log(r);
   float tw = uVTwist * lr;
   p = mat2(cos(tw), -sin(tw), sin(tw), cos(tw)) * p;
   // on the beat the middle punches outward hardest, the edges only a little
-  return p * pow(r, uVDens - 1.0) * (1.0 - uBeat * (0.06 + 0.22 * exp(-r * 5.0)));
+  return p * pow(r, uVDens - 1.0) * (1.0 - uBeat * (0.06 + 0.5 * exp(-r * 5.0)));
+}
+// The middle opens into a black hole in the scene's own figure (d = gShape), with a thin
+// bright rim; it grows and shrinks within the scene, and every beat it pops wide open.
+vec3 hole(vec3 c, float d){
+  // capped: the middle never gets big, even on a hard beat
+  float h = min(0.1, uVHole * (1.0 + uBeat * 0.9 + uBass * 0.2) + uBeat * uBeat * 0.05);
+  if (h < 0.002) return c;
+  float hw = fwidth(d) * 1.5;
+  c = mix(c, vec3(0.0), smoothstep(h + hw, h - hw, d));
+  return mix(c, vec3(1.0), smoothstep(0.004 + hw, 0.0, abs(d - h)) * 0.9);
 }
 vec3 look(vec2 p0, float t){
   vec2 p = p0, q = vary(p0);
-  if (uMix >= 1.0) return scene(fractalFold(q, min(3.0, uFracB + uVFold), t), int(uSceneB + 0.5), t);
+  if (uMix >= 1.0) { vec3 c = scene(fractalFold(q, min(3.0, uFracB + uVFold), t), int(uSceneB + 0.5), t); return hole(c, gShape); }
   vec3 a = scene(fractalFold(q, min(3.0, uFracA + uVFold), t), int(uSceneA + 0.5), t);
+  float sA = gShape;
+  a = hole(a, sA);
   if (uMix <= 0.0) return a;
   vec3 b = scene(fractalFold(q, min(3.0, uFracB + uVFold), t), int(uSceneB + 0.5), t);
+  float sB = gShape;
+  b = hole(b, sB);
   // The new scene is born deep in the centre of the tunnel and grows outward at the speed of
   // the tunnel (exponentially), so for a while the new shape fills the inner layers while
   // the old one still surrounds it, until it reaches the edges.
   int w = int(uWipe + 0.5);
   float lr = log(length(p) + 1e-4), ang = atan(p.y, p.x);
-  // three phases: the new shape grows out to the inner quarter of the screen, then the two
-  // share the screen for most of the blend, then the new one takes over the rest.
-  float k = smoothstep(0.0, 0.15, uMix) * 0.65 + smoothstep(0.15, 0.85, uMix) * 0.1 + smoothstep(0.85, 1.0, uMix) * 0.25;
+  float k = uMix;   // steady growth, at the pace of the tunnel, over the whole (long) blend
   float grow = mix(log(0.006), log(1.8), k);
   float edge;
   float lumA = dot(a, vec3(0.333)), lumB = dot(b, vec3(0.333));
-  if (w == 5) {
+  if (w == 10) {
+    // both scenes' figures at once: the new one's white shapes push through the old one's black
+    edge = lr - grow - (lumB - lumA) * 1.4;
+  } else if (w == 11) {
+    // the border is a figure halfway between the old scene's shape and the new one's
+    edge = 0.5 * (log(sA + 1e-4) + log(sB + 1e-4)) - grow;
+  } else if (w == 5) {
     // the new scene's own figures: its white shapes reach out far beyond the growing core
     edge = lr - grow - lumB * 1.6;
   } else if (w == 6) {
@@ -1350,7 +1374,7 @@ function moodPreset(prev) {
     hue: rnd(...M.hue) * (Math.random() < 0.3 ? -1 : 1),
     glow: rnd(0.3, 0.75), drift: pick([0, 1, 2]),
     opScene: opSc,
-    opWipe: Math.floor(Math.random() * 10),   // 0-4 centre shapes, 5-6 the scenes' own figures, 7-8 circles/diamonds everywhere, 9 spiral arms
+    opWipe: pick([10, 10, 11, 11, 5, 6, 4, 7, 8, 9, 0, 1, 3]),   // 0-4 centre shapes, 5-6 the scenes' own figures, 7-8 circles/diamonds everywhere, 9 spiral arms
     opFrac: emit ? pick([0, 0, 0, 1]) : pick([0, 0, 1, 1, 2, 3]),
     opRGB: (mood === "intense" ? rnd(0.5, 1) : mood === "groove" ? rnd(0, 0.6) : 0) * (emit ? 0.4 : 1),
     opTint: !emit && Math.random() < (mood === "chill" ? 0.15 : 0.3) ? rnd(0.3, 0.8) : 0,
@@ -1389,14 +1413,14 @@ function morphMix(now) {
   return (morph.mix = smooth(x));
 }
 
-const OP_BLEND = 60, OP_HOLD = 180;   // op art: seconds old and new share the screen, then seconds alone
+const OP_BLEND = 45, OP_HOLD = 25;   // op art: seconds old and new share the screen, then seconds alone
 const opDue = now => now - presetStart >= (OP_BLEND + OP_HOLD) * 1000;
 function setPreset(p, now, { quiet = false, dur = 0.8, auto: autoSwitch = false } = {}) {
   // Start from whatever dominates the screen right now.
   morph.from = morph.mix < 0.5 ? morph.from : morph.to;
   // op art: the new scene grows out of the tunnel; automatic changes blend for a whole minute,
-  // a click or key still switches within a few seconds
-  if (style === "op") dur = autoSwitch ? OP_BLEND : Math.min(Math.max(dur, 2.5), 4.5);
+  // a click or key blends in over 12 seconds
+  if (style === "op") dur = autoSwitch ? OP_BLEND : 12;
   morph.to = p; morph.start = now; morph.dur = dur; morph.mix = 0;
   preset = p; presetStart = now; live.drift = p.drift;
   beatsSincePreset = 0;
@@ -2037,6 +2061,7 @@ function drawOpArt(t, c, mixNow, dt) {
   gl.uniform1f(O.uVDens, opVar.dens);
   gl.uniform1f(O.uVFold, opVar.fold);
   gl.uniform1f(O.uVInv, opVar.inv);
+  gl.uniform1f(O.uVMode, opVar.mode);
   opVar.hole += (opVar.tHole - opVar.hole) * Math.min(1, dt * 0.8);
   gl.uniform1f(O.uVHole, opVar.hole);
   // The trip: ~40 s out and back along a gently curving path, swaying a little with the bass.
@@ -2060,13 +2085,14 @@ function drawOpArt(t, c, mixNow, dt) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 let opTime = 0, opBass = 0, opKick = 0;
-const opVar = { twist: 0, tTwist: 0, dens: 1, tDens: 1, fold: 0, inv: 0, at: 0, hole: 0, tHole: 0, trip: -1, tripDir: 0 };
+const opVar = { twist: 0, tTwist: 0, dens: 1, tDens: 1, fold: 0, inv: 0, at: 0, hole: 0, tHole: 0, trip: -1, tripDir: 0, mode: 0 };
 function opVary(now) {
   opVar.tTwist = pick([0, 0, 0.5, -0.5, 1.3, -1.3]);
   opVar.tDens = pick([0.6, 0.8, 1, 1, 1.4, 1.9]);
   opVar.fold = pick([0, 0, 0, 1, 1, 2]);
   if (Math.random() < 0.3) opVar.inv = 1 - opVar.inv;
-  opVar.tHole = pick([0, 0, 0.025, 0.04, 0.06, 0.085]);   // the middle grows and shrinks, never too big
+  opVar.mode = pick([0, 1, 1, 2, 2, 3, 4, 4, 5, 5]);
+  opVar.tHole = pick([0, 0, 0.02, 0.03, 0.045, 0.06]);    // the middle grows and shrinks, never too big
   // now and then the middle sets off on a slow trip and always comes back to the centre
   if (opVar.trip < 0 && Math.random() < 0.15) { opVar.trip = 0; opVar.tripDir = Math.random() * Math.PI * 2; }
   opVar.at = now;

@@ -405,6 +405,7 @@ in vec2 vUv; out vec4 o;
 uniform vec2 uRes;
 uniform float uTime, uBass, uMid, uTreb, uBeat, uSceneA, uSceneB, uMix, uRGB, uDuck, uVoiceY, uTint;
 uniform float uFracA, uFracB;   // fractal depth of each scene (0 = plain)
+uniform float uWipe;            // shape the next scene grows in through
 const float TAU = 6.2831853;
 // Op art in the spirit of "chromatic infinity" kaleidoscopes: nested star outlines of thin
 // grey-white stripes on black, flowing endlessly into the centre, each stripe edged with
@@ -627,9 +628,35 @@ vec2 fractalFold(vec2 p, float depth, float t){
   }
   return p;
 }
+// The next scene doesn't fade in: it grows out of the centre inside a shape (a star,
+// diamond, flower, circle or a set of rings), with a bright edge, until it fills the screen.
+float wipeD(vec2 p, int w){
+  float r = length(p), a = atan(p.y, p.x);
+  if (w == 0) return r;                                                     // circle
+  if (w == 1) return r * (1.0 + 0.9 * pow(abs(cos(a * 4.0)), 0.6)) * 0.55;  // 8-point star
+  if (w == 2) return (abs(p.x) + abs(p.y)) * 0.75;                          // diamond
+  if (w == 3) return r * (1.0 - 0.3 * abs(cos(a * 3.0))) * 0.9;             // six-petal flower
+  return r;                                                                 // rings (handled below)
+}
 vec3 look(vec2 p, float t){
-  return mix(scene(fractalFold(p, uFracA, t), int(uSceneA + 0.5), t),
-             scene(fractalFold(p, uFracB, t), int(uSceneB + 0.5), t), uMix);
+  if (uMix >= 1.0) return scene(fractalFold(p, uFracB, t), int(uSceneB + 0.5), t);
+  vec3 a = scene(fractalFold(p, uFracA, t), int(uSceneA + 0.5), t);
+  if (uMix <= 0.0) return a;
+  vec3 b = scene(fractalFold(p, uFracB, t), int(uSceneB + 0.5), t);
+  int w = int(uWipe + 0.5);
+  float edge;
+  if (w == 4) {
+    // rings: every other ring opens first, then the ones between
+    float band = fract(length(p) * 5.0);
+    float order = step(0.5, band);
+    edge = (order * 0.45 + 0.05) - uMix;
+  } else {
+    edge = wipeD(p, w) - uMix * 1.25;
+  }
+  float fw = fwidth(edge) + 1e-5;
+  vec3 c = mix(a, b, smoothstep(fw, -fw, edge));
+  c = mix(c, vec3(1.0), smoothstep(0.01 + fw, 0.004, abs(edge)) * 0.9);    // bright outline of the shape
+  return c;
 }
 void main(){
   vec2 p = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
@@ -1187,6 +1214,7 @@ function moodPreset(prev) {
     hue: rnd(...M.hue) * (Math.random() < 0.3 ? -1 : 1),
     glow: rnd(0.3, 0.75), drift: pick([0, 1, 2]),
     opScene: nextOpScene(prev?.opScene),
+    opWipe: Math.floor(Math.random() * 5),
     opFrac: pick([0, 0, 1, 1, 2, 3]),
     opRGB: mood === "intense" ? rnd(0.5, 1) : mood === "groove" ? rnd(0, 0.6) : 0,
     opTint: Math.random() < (mood === "chill" ? 0.15 : 0.3) ? rnd(0.3, 0.8) : 0,
@@ -1227,7 +1255,7 @@ function morphMix(now) {
 function setPreset(p, now, { quiet = false, dur = 0.8 } = {}) {
   // Start from whatever dominates the screen right now.
   morph.from = morph.mix < 0.5 ? morph.from : morph.to;
-  if (style === "op") dur = Math.max(dur, 3.5);        // op art melts slowly from one scene to the next
+  if (style === "op") dur = Math.min(Math.max(dur, 0.6), 1.4);   // op art snaps quickly from scene to scene
   morph.to = p; morph.start = now; morph.dur = dur; morph.mix = 0;
   preset = p; presetStart = now; live.drift = p.drift;
   beatsSincePreset = 0;
@@ -1269,7 +1297,7 @@ function onBeat(now) {
   lastBeatAt = now;
   beatTimes.push(now);
   beatsSincePreset++;
-  const every = calm ? 16 : 8;
+  const every = calm ? 16 : style === "op" ? 4 : 8;   // op art changes scene every 4 beats
   if (auto && morph.mix >= 1 && beatsSincePreset >= every) {
     nextPreset(now, { quiet: true, dur: Math.min(5, Math.max(1.5, beatGap * (calm ? 8 : 4))) });
   }
@@ -1831,11 +1859,11 @@ function drawOpArt(t, c, mixNow, dt) {
   const now = performance.now();
   const hasBeat = now - lastBeatAt < 3000;
   const tempo = hasBeat ? 1 / Math.max(0.3, beatGap) : 0;            // beats per second (2 = 120 BPM)
-  const base = hasBeat ? 0.5 + tempo * 0.8
-             : mood === "intense" ? 2.0 : mood === "groove" ? 1.4 : 0.8;
+  const base = hasBeat ? 0.9 + tempo * 1.6
+             : mood === "intense" ? 4.0 : mood === "groove" ? 2.8 : 1.6;
   opKick = Math.max(opKick * Math.pow(0.02, dt), bands.beat);        // a beat jumps to 1, then decays fast
   opBass += (Math.max(0, bands.bassRel - 0.8) - opBass) * Math.min(1, dt * 4);
-  const speed = base * (1 + opBass * 0.5) * (1 + opKick * 1.2) * (calm ? 0.4 : 1);
+  const speed = base * (1 + opBass * 0.6) * (1 + opKick * 1.6) * (calm ? 0.35 : 1);
   opTime += dt * speed;
   gl.uniform2f(O.uRes, W, H);
   gl.uniform1f(O.uTime, opTime);
@@ -1847,6 +1875,7 @@ function drawOpArt(t, c, mixNow, dt) {
   gl.uniform1f(O.uSceneB, opScene(morph.to));
   gl.uniform1f(O.uFracA, morph.from.opFrac || 0);
   gl.uniform1f(O.uFracB, morph.to.opFrac || 0);
+  gl.uniform1f(O.uWipe, morph.to.opWipe ?? 1);
   gl.uniform1f(O.uMix, mixNow);
   gl.uniform1f(O.uRGB, ease(morph.from.opRGB || 0, morph.to.opRGB || 0, mixNow) * (calm ? 0.3 : 1));
   gl.uniform1f(O.uTint, ease(morph.from.opTint || 0, morph.to.opTint || 0, mixNow));

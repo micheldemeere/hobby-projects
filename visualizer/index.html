@@ -1016,7 +1016,9 @@ sizeVoiceLayer();
 function drawVoice(t, dt) {
   const w = vCanvas.width, h = vCanvas.height, R = Math.min(w, h);
   vctx.clearRect(0, 0, w, h);
-  const target = calm ? voice.score * 0.7 : voice.score;
+  // The voice gets its own layer only in the psychedelic style; in Op Art and Milkdrop
+  // all the sound drives the picture together, so the layer fades out (and nothing dims).
+  const target = style !== "psy" ? 0 : calm ? voice.score * 0.7 : voice.score;
   voice.amt += (target - voice.amt) * Math.min(1, dt * 4);
   // pitch 80-1000 Hz maps to 78%..22% of the height, by octave
   const yOf = hz => h * (0.78 - 0.56 * clamp01(Math.log2(Math.max(120, hz) / 120) / Math.log2(1000 / 120)));

@@ -28,6 +28,8 @@ canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block
 body.ui-on canvas#gl { cursor: default; }
 /* The voice gets its own layer on top of the music visuals, outside the feedback loop,
    so it stays sharp and clearly separate while both play at once. */
+canvas#milk { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: none; }
+body.ui-on canvas#milk { cursor: default; }
 canvas#voiceLayer { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: screen; }
 
 .hud {
@@ -98,6 +100,7 @@ body.ui-on .keys { opacity: 1; }
 </head>
 <body class="ui-on">
 <canvas id="gl"></canvas>
+<canvas id="milk" aria-hidden="true" hidden></canvas>
 <canvas id="voiceLayer" aria-hidden="true"></canvas>
 
 <div class="hud" id="hud">
@@ -108,7 +111,7 @@ body.ui-on .keys { opacity: 1; }
     <span class="vh">Microphone</span>
     <select id="devSel"></select>
   </label>
-  <button id="bStyle" type="button" aria-pressed="false" title="Switch between the psychedelic and the op art style (O)">Style: Psychedelic</button>
+  <button id="bStyle" type="button" aria-pressed="false" title="Switch style: Psychedelic, Op Art or Milkdrop (O)">Style: Psychedelic</button>
   <button id="bNext" type="button">Next preset</button>
   <button id="bAuto" type="button" aria-pressed="true">Auto-cycle</button>
   <button id="bCalm" type="button" aria-pressed="false">Calm mode</button>
@@ -531,6 +534,7 @@ function useStream(stream, newMode, label) {
   micNode = actx.createMediaStreamSource(stream);
   micNode.connect(analyser);
   micNode.connect(voiceIn);
+  if (milkVis) milkVis.connectAudio(micNode);
   outGain.gain.value = 0;        // never play the mic back through the speakers
   mode = newMode; syncButtons();
   $("banner").hidden = true;
@@ -957,6 +961,7 @@ function moodPreset(prev) {
 }
 const opScene = p => p.opScene ?? (p.warp % OP_NAMES.length);
 function presetName(p) {
+  if (style === "milk") return milkName ? "Milkdrop · " + milkName : "Milkdrop";
   if (style === "op") return ["Op Art", OP_NAMES[opScene(p)], p.opRGB > 0.3 ? "RGB" : ""].filter(Boolean).join(" · ");
   return [PIXEL_NAMES[p.pix || 0], COLOR_NAMES[p.color], SYM_NAMES[p.sym], WARP_NAMES[p.warp], WAVE_NAMES[p.waveStyle]].filter(Boolean).join(" · ");
 }
@@ -983,6 +988,7 @@ function setPreset(p, now, { quiet = false, dur = 0.8 } = {}) {
   morph.to = p; morph.start = now; morph.dur = dur; morph.mix = 0;
   preset = p; presetStart = now; live.drift = p.drift;
   beatsSincePreset = 0;
+  if (style === "milk") loadMilkPreset(dur);
   if (!quiet) toast(presetName(p));
 }
 function nextPreset(now, opts) {
@@ -997,12 +1003,15 @@ function nextPreset(now, opts) {
 function prevPreset(now) { if (histPos > 0) { histPos--; setPreset(history[histPos], now); } }
 history.push(preset); histPos = 0;
 
-// Visual style: "psy" (psychedelic feedback) or "op" (black-and-white op art).
-// A link can pick the style: visualizer/#op or visualizer/#psychedelic.
+// Visual style: "psy" (psychedelic feedback), "op" (black-and-white op art) or
+// "milk" (real Milkdrop presets through Butterchurn).
+// A link can pick the style: visualizer/#psychedelic, #op or #milkdrop.
+const STYLES = ["psy", "op", "milk"];
+const STYLE_LABEL = { psy: "Psychedelic", op: "Op Art", milk: "Milkdrop" };
+const STYLE_HASH = { psy: "psychedelic", op: "op", milk: "milkdrop" };
 let style = "psy";
-try { style = localStorage.getItem("pd.style") === "op" ? "op" : "psy"; } catch (_) {}
-if (location.hash === "#op") style = "op";
-else if (location.hash === "#psychedelic") style = "psy";
+try { const v = localStorage.getItem("pd.style"); if (STYLES.includes(v)) style = v; } catch (_) {}
+for (const st of STYLES) if (location.hash === "#" + STYLE_HASH[st]) style = st;
 let auto = true;
 let calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let beatsSincePreset = 0;
@@ -1502,6 +1511,72 @@ const meterBars = document.querySelectorAll(".meter i");
 let last = performance.now();
 const ease = (a, b, k) => a + (b - a) * k;
 
+/* ------------------------------------------------------------------ *
+ *  Milkdrop: the real thing, through Butterchurn (an MIT-licensed WebGL
+ *  port of Milkdrop) and its preset pack, loaded the first time it's used.
+ * ------------------------------------------------------------------ */
+const MILK_SRC = [
+  "https://cdn.jsdelivr.net/npm/butterchurn@2.6.7/lib/butterchurn.min.js",
+  "https://cdn.jsdelivr.net/npm/butterchurn-presets@2.4.7/lib/butterchurnPresets.min.js",
+];
+let milkVis = null, milkPresets = null, milkKeys = [], milkName = "", milkLoading = null, milkBag = [];
+const milkCanvas = document.getElementById("milk");
+function loadScript(src) {
+  return new Promise((ok, bad) => {
+    const sc = document.createElement("script");
+    sc.src = src; sc.async = false;
+    sc.onload = ok; sc.onerror = () => bad(new Error("Couldn't load " + src));
+    document.head.appendChild(sc);
+  });
+}
+function sizeMilk() {
+  if (!milkVis) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  milkCanvas.width = Math.round(innerWidth * dpr); milkCanvas.height = Math.round(innerHeight * dpr);
+  milkVis.setRendererSize(milkCanvas.width, milkCanvas.height);
+}
+addEventListener("resize", sizeMilk);
+function startMilk() {
+  if (milkVis || milkLoading) return milkLoading;
+  ensureAudio();
+  milkLoading = Promise.all(MILK_SRC.map(loadScript)).then(() => {
+    const bc = window.butterchurn && (window.butterchurn.default || window.butterchurn);
+    const bp = window.butterchurnPresets && (window.butterchurnPresets.default || window.butterchurnPresets);
+    if (!bc || !bp) throw new Error("Milkdrop didn't start");
+    milkPresets = bp.getPresets();
+    milkKeys = Object.keys(milkPresets);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    milkCanvas.width = Math.round(innerWidth * dpr); milkCanvas.height = Math.round(innerHeight * dpr);
+    milkVis = bc.createVisualizer(actx, milkCanvas, { width: milkCanvas.width, height: milkCanvas.height, pixelRatio: 1, textureRatio: 1 });
+    if (micNode) milkVis.connectAudio(micNode);
+    loadMilkPreset(0);
+    syncButtons();
+  }).catch(e => {
+    milkLoading = null;
+    showError("Milkdrop couldn't load (" + e.message + "). Check your connection, or allow cdn.jsdelivr.net if a blocker is active.");
+    style = "psy"; showStyle(); syncButtons();
+  });
+  return milkLoading;
+}
+// Pick presets in a shuffled order so you see them all before any repeats.
+function loadMilkPreset(blend) {
+  if (!milkVis || !milkKeys.length) return;
+  if (!milkBag.length) milkBag = milkKeys.slice().sort(() => Math.random() - 0.5);
+  milkName = milkBag.pop();
+  milkVis.loadPreset(milkPresets[milkName], calm ? Math.max(blend, 4) : blend);
+}
+function drawMilk() {
+  if (!milkVis) return;
+  milkVis.render();
+  // the voice steps in front: dim Milkdrop while someone sings
+  const dim = 1 - voice.amt * 0.55;
+  milkCanvas.style.filter = dim < 0.99 ? `brightness(${dim.toFixed(2)})` : "";
+}
+function showStyle() {
+  milkCanvas.hidden = style !== "milk";
+  canvas.hidden = style === "milk";
+}
+
 function drawOpArt(t, c, mixNow) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, W, H);
@@ -1544,6 +1619,13 @@ function frame(now) {
   const c = calm ? 0.35 : 1;
   hueBase += (calm ? 8 : 25) * dt + bands.trebRel * 10 * dt * c;
 
+  if (style === "milk") {
+    drawMilk();
+    drawVoice(t, dt);
+    updateMeters();
+    requestAnimationFrame(frame);
+    return;
+  }
   if (style === "op") {
     drawOpArt(t, c, mixNow);
     drawVoice(t, dt);
@@ -1635,8 +1717,8 @@ function syncButtons() {
   if (mode !== "mic") $("devWrap").hidden = true;
   $("bAuto").setAttribute("aria-pressed", auto);
   $("bCalm").setAttribute("aria-pressed", calm);
-  $("bStyle").setAttribute("aria-pressed", style === "op");
-  $("bStyle").textContent = style === "op" ? "Style: Op Art" : "Style: Psychedelic";
+  $("bStyle").setAttribute("aria-pressed", style !== "psy");
+  $("bStyle").textContent = "Style: " + STYLE_LABEL[style];
 }
 
 let idleTimer = 0, uiLocked = false;
@@ -1663,13 +1745,16 @@ $("bNext").onclick = () => nextPreset(performance.now());
 $("bAuto").onclick = () => { auto = !auto; syncButtons(); toast(auto ? "Auto-cycle on" : "Auto-cycle off"); };
 $("bCalm").onclick = () => { calm = !calm; syncButtons(); toast(calm ? "Calm mode on" : "Calm mode off"); };
 $("bFull").onclick = toggleFull;
+// Cycles Psychedelic -> Op Art -> Milkdrop -> Psychedelic.
 function toggleStyle() {
-  style = style === "op" ? "psy" : "op";
+  style = STYLES[(STYLES.indexOf(style) + 1) % STYLES.length];
   try { localStorage.setItem("pd.style", style); } catch (_) {}
-  try { window.history.replaceState(null, "", "#" + (style === "op" ? "op" : "psychedelic")); } catch (_) {}
+  try { window.history.replaceState(null, "", "#" + STYLE_HASH[style]); } catch (_) {}
+  showStyle();
+  if (style === "milk") startMilk();
   syncButtons();
-  nextPreset(performance.now(), { quiet: true, dur: 0.8 });
-  toast(style === "op" ? "Op Art" : "Psychedelic");
+  nextPreset(performance.now(), { quiet: true, dur: style === "milk" ? 2 : 0.8 });
+  toast(STYLE_LABEL[style]);
 }
 $("bStyle").onclick = toggleStyle;
 
@@ -1708,6 +1793,13 @@ canvas.addEventListener("click", () => {
   nextPreset(performance.now());
 });
 
+showStyle();
+if (style === "milk") startMilk();
+milkCanvas.addEventListener("click", () => {
+  if (actx && actx.state !== "running") { wakeAudio(); return; }
+  if (mode === "none") { startMic(); return; }
+  nextPreset(performance.now());
+});
 syncButtons();
 setTimeout(poke, 50);
 startMic();

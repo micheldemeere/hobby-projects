@@ -554,7 +554,8 @@ function notify_drop(int $uid, array $alert, array $data, float $was): void {
     $target = $alert['target'] ?? null;
     if ($target !== null) $msg .= $now <= $target ? "\n✅ Onder je doelprijs van " . eur((float)$target) . '!' : "\nDoel " . eur((float)$target) . ', nog ' . eur($now - $target) . ' erboven';
     $url = ($data['url'] ?? '') ?: product_url((int)$alert['id'], (string)($alert['slug'] ?? ''));
-    $msg .= "\n<a href=\"{$e($url)}\">Bekijk op Tweakers</a>";
+    $where = preg_match('~^https://tweakers\.net/~', $url) ? 'op Tweakers' : 'bij ' . shop_label($url);
+    $msg .= "\n<a href=\"{$e($url)}\">Bekijk {$e($where)}</a>";
     tg_send($chat, $msg);
 }
 
@@ -624,6 +625,166 @@ function find_series(string $text): array {
     return $out;
 }
 
+// ---------- Own shop links: a product's page at a shop outside Tweakers ----------
+// An account can add up to MAX_EXTRA links per product (e.g. the maker's own web shop). Their prices are read
+// from the data shops put in their pages for search engines: JSON-LD Product offers, or price meta tags.
+// Prices are saved per link (shops/<sha256 of url>.json), shared by everyone with that link, fetched hourly.
+// These links are typed in by users, so fetching is careful: http(s) only, public addresses only (also after
+// each redirect, and the connection is pinned to the checked address), at most 3 MB, 12 seconds.
+
+const MAX_EXTRA = 5;
+
+function extra_file(string $url): string { return data_dir('shops') . '/' . hash('sha256', $url) . '.json'; }
+
+// A shop link as typed → a clean https/http URL, or null.
+function clean_shop_url(string $s): ?string {
+    $s = trim($s);
+    if (!preg_match('~^https?://~i', $s)) $s = 'https://' . $s;
+    $u = parse_url($s);
+    if (!$u || empty($u['host']) || !in_array(strtolower($u['scheme'] ?? ''), ['http', 'https'], true) || isset($u['user']) || isset($u['pass'])) return null;
+    if (isset($u['port']) && !in_array((int)$u['port'], [80, 443], true)) return null;
+    $host = strtolower($u['host']);
+    if (!preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/', $host)) return null;   // a name, not a bare IP address
+    if (preg_match('/(^|\.)tweakers\.net$/', $host)) return null;      // Tweakers itself is already followed
+    $url = strtolower($u['scheme']) . '://' . $host . ($u['path'] ?? '/') . (isset($u['query']) ? '?' . $u['query'] : '');
+    return strlen($url) <= 500 ? $url : null;
+}
+
+// The host's public IPv4 addresses, or [] when it resolves to anything private or reserved.
+function public_ips(string $host): array {
+    $ips = @gethostbynamel($host) ?: [];
+    foreach ($ips as $ip) {
+        if (getenv('EXTRA_ALLOW_LOCAL') === '1' && $ip === '127.0.0.1') continue;   // local testing only
+        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) return [];
+    }
+    return $ips;
+}
+
+function safe_fetch(string $url): array {
+    for ($hop = 0; $hop < 4; $hop++) {
+        $u = parse_url($url);
+        $host = strtolower($u['host'] ?? '');
+        $ips = $host !== '' ? public_ips($host) : [];
+        if (!$ips) return ['status' => 0, 'error' => 'Dit adres is niet bereikbaar of niet toegestaan.', 'body' => '', 'final' => $url];
+        $port = (int)($u['port'] ?? (($u['scheme'] ?? '') === 'http' ? 80 : 443));
+        $body = '';
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => false, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 12, CURLOPT_ENCODING => '',
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+            CURLOPT_RESOLVE => ["$host:$port:{$ips[0]}"],   // connect to the address that was checked, not a new lookup
+            CURLOPT_NOPROXY => '*',                         // never through a proxy, which would make its own lookup
+            CURLOPT_HTTPHEADER => ['Accept: text/html,application/xhtml+xml', 'Accept-Language: nl-NL,nl;q=0.9,en;q=0.6'],
+            CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+            CURLOPT_WRITEFUNCTION => function ($ch, $chunk) use (&$body) {
+                $body .= $chunk;
+                return strlen($body) > 3_000_000 ? 0 : strlen($chunk);   // stop after 3 MB
+            },
+        ]);
+        curl_exec($ch);
+        $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $next = (string)curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+        $err = curl_errno($ch) && strlen($body) <= 3_000_000 ? curl_error($ch) : '';
+        curl_close($ch);
+        if ($status >= 300 && $status < 400 && $next !== '') {
+            $url = clean_shop_url($next) ?? '';
+            if ($url === '') return ['status' => $status, 'error' => 'De winkel stuurt door naar een adres dat niet is toegestaan.', 'body' => '', 'final' => $next];
+            continue;
+        }
+        return ['status' => $status, 'error' => $err, 'body' => $body, 'final' => $url];
+    }
+    return ['status' => 0, 'error' => 'Te veel doorverwijzingen.', 'body' => '', 'final' => $url];
+}
+
+// Price, name and stock from a shop's product page. Only euro prices count.
+function parse_shop_page(string $html): array {
+    $doc = new DOMDocument();
+    libxml_use_internal_errors(true);
+    $doc->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NOWARNING | LIBXML_NOERROR | LIBXML_NONET);
+    libxml_clear_errors();
+    $xp = new DOMXPath($doc);
+    $prices = []; $name = ''; $how = ''; $other = '';
+    $take = function ($price, $cur, $avail = '') use (&$prices, &$other) {
+        $p = parse_price($price);
+        if ($p === null) return;
+        $cur = strtoupper(trim((string)$cur));
+        if ($cur !== '' && $cur !== 'EUR') { $other = $cur; return; }
+        if ($avail !== '' && preg_match('~(OutOfStock|SoldOut|Discontinued)~i', (string)$avail)) return;
+        $prices[] = $p;
+    };
+    // 1. JSON-LD Product (also inside @graph, and ProductGroup with variants)
+    foreach ($xp->query("//script[@type='application/ld+json']") as $sc) {
+        $j = json_decode(trim($sc->textContent), true);
+        if (!is_array($j)) continue;
+        $stack = [$j];
+        while ($stack) {
+            $n = array_pop($stack);
+            if (!is_array($n)) continue;
+            $type = (array)($n['@type'] ?? []);
+            if (array_intersect($type, ['Product', 'ProductGroup'])) {
+                $name = $name ?: trim((string)($n['name'] ?? ''));
+                $offers = $n['offers'] ?? [];
+                if (isset($offers['@type'])) $offers = [$offers];
+                foreach ((array)$offers as $o) if (is_array($o)) {
+                    $take($o['price'] ?? $o['lowPrice'] ?? ($o['priceSpecification']['price'] ?? null),
+                          $o['priceCurrency'] ?? ($o['priceSpecification']['priceCurrency'] ?? ''), (string)($o['availability'] ?? ''));
+                }
+                if ($prices) $how = 'json-ld';
+            }
+            foreach ($n as $v) if (is_array($v)) $stack[] = $v;
+        }
+    }
+    // 2. Meta tags: product:price:amount / og:price:amount, or microdata itemprop="price"
+    if (!$prices) {
+        $meta = fn($names) => $xp->query("//meta[" . implode(' or ', array_map(fn($x) => "@property='$x' or @name='$x' or @itemprop='$x'", $names)) . "]/@content")->item(0)?->nodeValue;
+        $amount = $meta(['product:price:amount', 'og:price:amount', 'price']);
+        if ($amount === null) $amount = $xp->query("//*[@itemprop='price']")->item(0)?->textContent;
+        if ($amount !== null) { $take($amount, $meta(['product:price:currency', 'og:price:currency', 'priceCurrency']) ?? ''); if ($prices) $how = 'meta'; }
+    }
+    if ($name === '') $name = trim((string)($xp->query("//meta[@property='og:title']/@content")->item(0)?->nodeValue ?? text_of($xp->query('//title')->item(0))));
+    return ['price' => $prices ? round(min($prices), 2) : null, 'name' => mb_substr(html_entity_decode($name, ENT_QUOTES | ENT_HTML5, 'UTF-8'), 0, 200), 'how' => $how, 'other_currency' => $other];
+}
+
+function shop_label(string $url): string {
+    return preg_replace('/^www\./', '', (string)parse_url($url, PHP_URL_HOST));
+}
+
+// Fetch one shop link, save it, and message the accounts that follow it when the price dropped.
+function refresh_extra(string $url, bool $debug = false): array {
+    $old = read_json(extra_file($url));
+    $page = safe_fetch($url);
+    $d = ['url' => $url, 'shop' => shop_label($url), 'fetched' => time(), 'price' => null, 'name' => '', 'error' => ''];
+    if ($page['error'] !== '' && $page['body'] === '') $d['error'] = $page['error'];
+    elseif ($page['status'] === 404) $d['error'] = 'Deze pagina bestaat niet (meer) bij de winkel.';
+    elseif ($page['status'] === 403 || $page['status'] === 429) $d['error'] = 'De winkel weigert de server (status ' . $page['status'] . ').';
+    elseif ($page['status'] !== 200) $d['error'] = "De winkel antwoordde met status {$page['status']}.";
+    else {
+        $p = parse_shop_page($page['body']);
+        $d['price'] = $p['price'];
+        $d['name'] = $p['name'];
+        if ($p['price'] === null) $d['error'] = $p['other_currency'] !== '' ? "Deze winkel noemt geen prijs in euro ({$p['other_currency']})."
+            : 'Geen prijs gevonden op deze pagina (of het product is uitverkocht). Werkt het niet, gebruik dan de productpagina zelf.';
+        if ($debug) $d['how'] = $p['how'];
+    }
+    if ($d['price'] === null && isset($old['price']) && $old['price'] !== null && $d['error'] !== '' && $page['status'] !== 200) {
+        $d = array_merge($old, ['error' => $d['error'], 'failed' => time()]);   // keep the last good price when the shop hiccups
+    } else write_json(extra_file($url), $d);
+    if ($d['price'] !== null && isset($old['price']) && $old['price'] !== null && $d['price'] < $old['price'] - 0.005) {
+        foreach (all_alerts() as $uid => $items) foreach ($items as $a)
+            if (in_array($url, $a['extra'] ?? [], true)) notify_drop($uid, $a, ['low' => $d['price'], 'name' => '', 'shops' => [['shop' => $d['shop']]], 'url' => $url], (float)$old['price']);
+    }
+    if ($debug) $d['debug'] = ['status' => $page['status'], 'final' => $page['final'], 'bytes' => strlen($page['body']), 'error' => $page['error']];
+    return $d;
+}
+
+// Refresh this alert's shop links that are an hour old.
+function refresh_extras(array $alert): void {
+    foreach ($alert['extra'] ?? [] as $url) {
+        $c = read_json(extra_file($url));
+        if (($c['fetched'] ?? 0) < time() - FRESH_FOR) refresh_extra($url);
+    }
+}
+
 // An alert as the page shows it: your settings, the latest prices and the history.
 function view(array $alert, ?array $data = null): array {
     $id = (int)$alert['id'];
@@ -644,5 +805,11 @@ function view(array $alert, ?array $data = null): array {
         'error'   => (string)($data['error'] ?? ''),
         'stale'   => empty($data['fetched']) || $data['fetched'] < time() - FRESH_FOR,
         'history' => $history,
+        // Own shop links with their prices; "best" is the lowest of Tweakers and these.
+        'extra'   => $extra = array_map(function ($u) {
+            $c = read_json(extra_file($u));
+            return ['url' => $u, 'shop' => shop_label($u), 'price' => $c['price'] ?? null, 'fetched' => (int)($c['fetched'] ?? 0), 'error' => (string)($c['error'] ?? '')];
+        }, $alert['extra'] ?? []),
+        'extra_stale' => (bool)array_filter($extra, fn($e) => $e['fetched'] < time() - FRESH_FOR),
     ];
 }

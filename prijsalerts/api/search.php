@@ -8,7 +8,8 @@ declare(strict_types=1);
 require __DIR__ . '/_tw.php';
 start_api();
 
-const SEARCH_FOR = 6 * 3600;
+const SEARCH_FOR = 6 * 3600;      // results are kept 6 hours
+const EMPTY_FOR = 15 * 60;        // "nothing found" only 15 minutes, so a hiccup at Tweakers doesn't stick
 const SEARCH_MAX = 24;
 
 $q = trim(preg_replace('/\s+/u', ' ', (string)($_GET['q'] ?? '')));
@@ -28,9 +29,10 @@ if ($ref = parse_product_ref($q)) {
     exit;
 }
 
-$file = data_dir('search') . '/' . hash('sha256', mb_strtolower($q)) . '.json';
+// v2: ignores what was saved before the search used Tweakers' search API (often wrongly empty).
+$file = data_dir('search') . '/v2-' . hash('sha256', mb_strtolower($q)) . '.json';
 $saved = read_json($file);
-if (!$debug && isset($saved['items']) && ($saved['at'] ?? 0) > time() - SEARCH_FOR) {
+if (!$debug && isset($saved['items']) && ($saved['at'] ?? 0) > time() - ($saved['items'] ? SEARCH_FOR : EMPTY_FOR)) {
     echo json_encode(['items' => with_prices($saved['items']), 'followed' => $followed], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }

@@ -757,14 +757,17 @@ vec2 vary(vec2 p){
   p = mat2(cos(tw), -sin(tw), sin(tw), cos(tw)) * p;
   // on the beat the middle punches outward hardest, the edges only a little
   // on every beat and hit the very middle (about 40 px) punches in hard; the rest only a little
-  return p * pow(r, uVDens - 1.0) * (1.0 - uBeat * 0.04 - uKick * 0.55 * exp(-r / (40.0 * uPx)));
+  return p * pow(r, uVDens - 1.0) * (1.0 - uBeat * 0.04 - uKick * 0.55 * exp(-r / (8.0 * uPx)));   // the punch stays within ~16 px
 }
 // The middle: a tiny pure-black hole in the scene's own figure (d = gShape), no outline, pulsing with the beat and the bass between 1 and 16 screen pixels across, never more,
 // and mostly near the small end (the curve only reaches the top on the hardest hits).
 vec3 hole(vec3 c, float d){
   // resting size mostly 1 px; every beat it pops open toward 16 px and shrinks back
-  float pulse = max(pow(clamp(uVHole + uBass * 0.2, 0.0, 1.0), 2.5), pow(max(uBeat, uKick), 0.5));
-  float h = uPx * (0.5 + 7.5 * pulse);               // radius: 0.5 to 8 px
+  // every beat or hit pops it to about 8 px across; only a heavy bass adds a little more,
+  // and it is hard-capped at 16 px across
+  float pulse = max(pow(clamp(uVHole, 0.0, 1.0), 2.5), pow(max(uBeat, uKick), 0.5));
+  float extra = pow(clamp(uBass * 0.5, 0.0, 1.0), 2.0);
+  float h = uPx * min(8.0, 0.5 + 3.5 * pulse + 4.0 * extra);   // radius: 0.5 px, ~4 px on the beat, max 8 px
   float hw = max(fwidth(d), 1e-5);
   return mix(c, vec3(0.0), smoothstep(h + hw, h - hw, d));   // pure black, no outline
 }
@@ -2171,7 +2174,7 @@ function opVary(now) {
     opVar.splitN = pick([1, 1, 2, 2, 3]);           // one split, or several fast/slow rings
     opVar.splitShape = Math.random() < 0.5;         // circles, or the scene's own figure
   }
-  opVar.tHole = pick([0, 0, 0, 0.1, 0.2, 0.3]);  // resting size of the middle (0 = 1 px, 1 = 16 px), mostly tiny
+  opVar.tHole = pick([0, 0, 0, 0.1, 0.2]);  // resting size of the middle (0 = 1 px, 1 = 16 px), mostly tiny
   // now and then the middle sets off on a slow trip and always comes back to the centre
   if (opVar.trip < 0 && Math.random() < 0.15) { opVar.trip = 0; opVar.tripDir = Math.random() * Math.PI * 2; }
   opVar.at = now;

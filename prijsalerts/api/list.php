@@ -5,4 +5,4 @@ declare(strict_types=1);
 require __DIR__ . '/_tw.php';
 start_api();
 
-echo json_encode(['items' => array_map(fn($a) => view($a), alerts())], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+echo json_encode(['items' => array_map(fn($a) => view($a), alerts(uid()))], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

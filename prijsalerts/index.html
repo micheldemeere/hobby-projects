@@ -46,6 +46,16 @@ a { color: inherit; }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 .back { font: 500 13px/1 var(--mono); color: var(--muted); text-decoration: none; }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+.acct { font-size: 13px; color: var(--muted); }
+.acct b { color: var(--ink); font-weight: 600; }
+.acct .btn.link { padding: 4px; font-size: 13px; }
+[data-auth="wait"] .app, [data-auth="wait"] #login, [data-auth="out"] .app, [data-auth="in"] #login { display: none !important; }
+.login { max-width: 28rem; }
+.login-form { display: grid; gap: 14px; }
+.login-form > label:not(.inline) { display: grid; gap: 6px; font-weight: 500; font-size: 15px; }
+.login-form input:not([type=checkbox]) { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; font-size: 16px; width: 100%; }
+.login-form small { font-weight: 400; color: var(--muted); font-size: 13px; }
 .back:hover { color: var(--accent); }
 header { display: grid; gap: 14px; }
 h1 { margin: 0; font: clamp(40px, 9vw, 68px)/.95 var(--display); letter-spacing: .03em; }
@@ -83,6 +93,28 @@ details.help ol { margin: 10px 0 0; padding-left: 1.3em; color: var(--muted); fo
 .money.wide { width: min(100%, 26rem); }
 #tg > div { display: grid; gap: 12px; }
 #open-tg[data-on="1"]::before { content: "✓"; color: var(--good); font-weight: 700; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.search { display: grid; gap: 10px; }
+.search-row { display: flex; gap: 8px; }
+.search-row input { flex: 1; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 13px 16px; font-size: 17px; }
+.search-row input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.search-row .btn { padding-inline: 18px; font-size: 15px; }
+.search .note:empty { display: none; }
+.results { list-style: none; margin: 0; padding: 6px; display: grid; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; max-height: min(60vh, 560px); overflow: auto; }
+.results li { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 8px; border-radius: 8px; }
+.results li:hover { background: var(--bg); }
+.results .thumb { grid-area: auto; width: 52px; height: 52px; padding: 3px; }
+.results .nm { display: grid; gap: 2px; min-width: 0; }
+.results .nm a { font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.results .nm a:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.results .nm span { font: 13px/1.3 var(--mono); color: var(--muted); }
+.results .follow[disabled] { opacity: 1; color: var(--good); border-color: transparent; background: none; }
+.results .close { grid-column: 1 / -1; justify-self: end; }
+@media (max-width: 560px) {
+  .results li { grid-template-columns: 44px minmax(0, 1fr); }
+  .results .thumb { width: 44px; height: 44px; }
+  .results .follow { grid-column: 2; justify-self: start; }
+}
 .import-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 50vh; overflow: auto; }
 .import-list label { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 8px; border-radius: 6px; cursor: pointer; }
 .import-list label:hover { background: var(--bg); }
@@ -176,20 +208,60 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
 }
 </style>
 </head>
-<body>
+<body data-auth="wait">
 <main class="wrap">
   <header>
-    <a class="back" href="../">← ai.micheldemeere.nl</a>
+    <div class="topbar">
+      <a class="back" href="../">← ai.micheldemeere.nl</a>
+      <span class="acct app">Ingelogd als <b id="who"></b> · <button class="btn small link" id="open-account" type="button" aria-expanded="false" aria-controls="account">Account</button> <button class="btn small link" id="logout" type="button">Uitloggen</button></span>
+    </div>
     <h1>Prijsalerts</h1>
-    <p class="summary" id="summary" aria-live="polite">Je lijst wordt geladen…</p>
-    <div class="actions">
-      <button class="btn primary" id="open-add" type="button" aria-expanded="false" aria-controls="add">+ Producten toevoegen</button>
+    <p class="summary app" id="summary" aria-live="polite">Je lijst wordt geladen…</p>
+    <div class="actions app">
+      <button class="btn" id="open-add" type="button" aria-expanded="false" aria-controls="add">Links plakken</button>
       <button class="btn" id="refresh-all" type="button">Alles verversen</button>
       <button class="btn" id="open-tg" type="button" aria-expanded="false" aria-controls="tg">Telegram-berichten</button>
     </div>
   </header>
 
-  <section class="panel" id="import" hidden aria-labelledby="import-title">
+  <section class="panel login" id="login" aria-labelledby="login-title">
+    <h2 id="login-title">Inloggen</h2>
+    <p id="login-intro">Log in om je prijsalerts te zien.</p>
+    <form id="login-form" class="login-form">
+      <label>Gebruikersnaam <input id="login-name" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required maxlength="40"></label>
+      <label>Wachtwoord <input id="login-pw" name="password" type="password" autocomplete="current-password" required maxlength="200">
+        <small id="login-pw-hint" hidden>Minstens 10 tekens. Een paar losse woorden achter elkaar is sterk en makkelijk te onthouden.</small></label>
+      <label class="inline" id="login-remember-row"><input type="checkbox" id="login-remember" checked> Ingelogd blijven op dit apparaat</label>
+      <div class="row">
+        <button class="btn primary" id="login-go">Inloggen</button>
+        <button class="btn link" id="login-switch" type="button">Nog geen account? Maak er een aan</button>
+      </div>
+      <p class="note" id="login-note" role="status"></p>
+    </form>
+  </section>
+
+  <section class="panel app" id="account" hidden aria-labelledby="account-title">
+    <h2 id="account-title">Wachtwoord wijzigen</h2>
+    <form id="pw-form" class="login-form">
+      <input type="text" autocomplete="username" hidden>
+      <label>Huidig wachtwoord <input id="pw-old" type="password" autocomplete="current-password" required></label>
+      <label>Nieuw wachtwoord <input id="pw-new" type="password" autocomplete="new-password" required minlength="10"></label>
+      <div class="row"><button class="btn primary">Wijzig wachtwoord</button></div>
+      <p class="note" id="pw-note" role="status"></p>
+    </form>
+  </section>
+
+  <section class="search app" id="search" role="search" aria-label="Producten zoeken">
+    <form id="search-form" class="search-row">
+      <label for="search-q" class="sr">Zoek een product</label>
+      <input id="search-q" type="search" placeholder="Zoek een product, bijv. Sonos Arc Ultra" autocomplete="off" enterkeyhint="search" maxlength="100">
+      <button class="btn primary" id="search-go">Zoeken</button>
+    </form>
+    <p class="note" id="search-status" role="status" aria-live="polite"></p>
+    <ul class="results" id="results" hidden></ul>
+  </section>
+
+  <section class="panel app" id="import" hidden aria-labelledby="import-title">
     <h2 id="import-title">Overnemen van Tweakers</h2>
     <p id="import-intro"></p>
     <ul class="import-list" id="import-list"></ul>
@@ -200,43 +272,45 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     </div>
   </section>
 
-  <section class="panel" id="tg" hidden aria-labelledby="tg-title">
+  <section class="panel app" id="tg" hidden aria-labelledby="tg-title">
     <h2 id="tg-title">Telegram-berichten</h2>
     <p>Je krijgt een bericht in Telegram zodra de laagste prijs van een van je producten daalt, met de winkel en hoe ver je nog van je doelprijs af zit.</p>
     <div id="tg-step-token" hidden>
+      <p class="note">Jij bent de beheerder: stel eenmalig de bot in waarmee iedereen berichten krijgt.</p>
       <ol class="steps">
         <li>Open in Telegram <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> en stuur <code>/newbot</code>.</li>
-        <li>Kies een naam (bijv. <i>Mijn prijsalerts</i>) en daarna een gebruikersnaam die eindigt op <code>bot</code>.</li>
+        <li>Kies een naam (bijv. <i>Prijsalerts</i>) en daarna een gebruikersnaam die eindigt op <code>bot</code>.</li>
         <li>BotFather stuurt je een token: een lange code met een dubbele punt erin. Kopieer die en plak hem hier.</li>
       </ol>
       <div class="row">
-        <input class="money wide" id="tg-token" placeholder="123456789:ABCdef…" autocomplete="off" spellcheck="false" aria-label="Token van je bot">
+        <input class="money wide" id="tg-token" placeholder="123456789:ABCdef…" autocomplete="off" spellcheck="false" aria-label="Token van de bot">
         <button class="btn primary" id="tg-save" type="button">Opslaan</button>
       </div>
     </div>
+    <p class="note" id="tg-not-ready" hidden>Telegram-berichten zijn nog niet ingesteld door de beheerder van deze site.</p>
     <div id="tg-step-link" hidden>
-      <ol class="steps" start="4">
-        <li>Open je bot <a id="tg-bot" target="_blank" rel="noopener noreferrer" href="#"></a> en tik op <b>Start</b>.</li>
-        <li>Kom hier terug en klik op Koppelen. Je krijgt dan meteen een testbericht.</li>
+      <ol class="steps">
+        <li>Klik op <b>Open Telegram</b> en tik daar op <b>Start</b>.</li>
+        <li>Kom hier terug en klik op <b>Ik heb op Start getikt</b>. Je krijgt dan meteen een welkomstbericht.</li>
       </ol>
       <div class="row">
-        <button class="btn primary" id="tg-link" type="button">Koppelen</button>
-        <button class="btn link" id="tg-reset" type="button">Ander token</button>
+        <a class="btn primary" id="tg-open" href="#" target="_blank" rel="noopener noreferrer">Open Telegram</a>
+        <button class="btn" id="tg-check" type="button">Ik heb op Start getikt</button>
       </div>
     </div>
     <div id="tg-step-on" hidden>
       <p class="note ok" id="tg-on-text"></p>
       <div class="row">
         <button class="btn" id="tg-test" type="button">Stuur testbericht</button>
-        <button class="btn link danger" id="tg-off" type="button">Ontkoppelen</button>
+        <button class="btn link danger" id="tg-off" type="button">Geen berichten meer</button>
       </div>
-      <p class="note">Ook als deze pagina dicht is? Dan moet de server zelf elk uur kijken: zet in Plesk een geplande taak op <code>prijsalerts/api/refresh.php</code>, elk uur.</p>
     </div>
+    <p class="note" id="tg-admin" hidden></p>
     <p class="note" id="tg-note" role="status"></p>
   </section>
 
-  <section class="panel" id="add" hidden aria-labelledby="add-title">
-    <h2 id="add-title">Producten toevoegen</h2>
+  <section class="panel app" id="add" hidden aria-labelledby="add-title">
+    <h2 id="add-title">Links plakken</h2>
     <p>Plak een of meer links naar producten in de Tweakers Pricewatch, of alleen hun productnummers. Eén per regel of gewoon achter elkaar.</p>
     <textarea id="add-text" aria-label="Links naar producten" placeholder="https://tweakers.net/pricewatch/1234567/naam-van-het-product.html"></textarea>
     <div class="row">
@@ -255,7 +329,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     </details>
   </section>
 
-  <section aria-label="Je alerts" id="alerts-section">
+  <section aria-label="Je alerts" id="alerts-section" class="app">
     <div class="toolbar" id="toolbar" hidden>
       <label>Sorteren
         <select id="sort">
@@ -272,8 +346,8 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     <ul class="list" id="list"></ul>
     <div class="empty-state" id="empty" hidden>
       <strong>Nog geen alerts</strong>
-      <span>Voeg producten uit de Tweakers Pricewatch toe om hun laagste prijs te volgen.</span>
-      <button class="btn primary" type="button" id="empty-add">+ Producten toevoegen</button>
+      <span>Zoek hierboven een product en klik op Volgen om de laagste prijs bij te houden.</span>
+      <button class="btn primary" type="button" id="empty-add">Zoek een product</button>
     </div>
     <p class="note err" id="load-error" hidden role="alert"></p>
   </section>
@@ -301,11 +375,13 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   let onlyDeals = store.get("deals", "0") === "1";
 
   // ---------- API ----------
+  let onUnauthorized = () => {};
   async function api(path, body) {
     const opt = body ? { method: "POST", headers: { "Content-Type": "application/json", "X-Prijsalerts": "1" }, body: JSON.stringify(body) } : {};
     let res, data;
     try { res = await fetch("api/" + path, opt); } catch { throw new Error("Geen verbinding met de server."); }
     try { data = await res.json(); } catch { throw new Error(`De server gaf een onverwacht antwoord (${res.status}).`); }
+    if (res.status === 401 && !path.startsWith("auth.php")) onUnauthorized();
     if (!res.ok) throw new Error(data.error || `Er ging iets mis (${res.status}).`);
     return data;
   }
@@ -553,7 +629,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     if (open) $("add-text").focus();
   }
   $("open-add").onclick = () => toggleAdd($("add").hidden);
-  $("empty-add").onclick = () => toggleAdd(true);
+  $("empty-add").onclick = () => $("search-q").focus();
 
   $("add-go").onclick = async () => {
     const text = $("add-text").value;
@@ -738,23 +814,27 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshOld(); });
 
   // ---------- Telegram ----------
+  // The owner sets up one bot; every account links its own chat with a personal t.me link.
   function showTg(st) {
-    $("tg-step-token").hidden = st.has_token;
-    $("tg-step-link").hidden = !st.has_token || st.connected;
+    $("tg-step-token").hidden = st.ready || !st.admin;
+    $("tg-not-ready").hidden = st.ready || st.admin;
+    $("tg-step-link").hidden = !st.ready || st.connected;
     $("tg-step-on").hidden = !st.connected;
-    $("tg-bot").textContent = "@" + st.bot;
-    $("tg-bot").href = "https://t.me/" + encodeURIComponent(st.bot);
-    $("tg-on-text").textContent = `Gekoppeld: @${st.bot} stuurt berichten naar ${st.chat || "je"}.`;
+    $("tg-on-text").textContent = `Gekoppeld: @${st.bot} stuurt je berichten${st.chat ? " (" + st.chat + ")" : ""}.`;
+    $("tg-admin").hidden = !(st.admin && st.ready);
+    $("tg-admin").innerHTML = st.admin && st.ready ? `Beheer: de bot is <b>@${esc(st.bot)}</b>. <button class="btn small link danger" type="button" id="tg-bot-off">Bot loskoppelen</button>` : "";
     $("open-tg").dataset.on = st.connected ? "1" : "0";
+    tgLink = st.link || "";
+    $("tg-open").href = tgLink || "#";
   }
-  async function tg(action, extra = {}) {
+  let tgLink = "";
+  async function tg(action, extra = {}, okText = "") {
     const note = $("tg-note");
     note.className = "note"; note.textContent = "Even bezig…";
     try {
       const st = await api("telegram.php", { action, ...extra });
       showTg(st);
-      note.className = "note ok";
-      note.textContent = { token: "Token opgeslagen.", link: "Gekoppeld! Kijk in Telegram voor het testbericht.", test: "Testbericht verstuurd.", off: "Ontkoppeld." }[action] || "";
+      note.className = "note ok"; note.textContent = okText;
       return st;
     } catch (e) { note.className = "note err"; note.textContent = e.message; }
   }
@@ -762,16 +842,143 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     const open = $("tg").hidden;
     $("tg").hidden = !open;
     $("open-tg").setAttribute("aria-expanded", String(open));
-    if (open) $("tg").scrollIntoView({ block: "nearest" });
+    if (open) { $("tg").scrollIntoView({ block: "nearest" }); api("telegram.php").then(showTg).catch(() => {}); }
   };
-  $("tg-save").onclick = async () => { if (await tg("token", { token: $("tg-token").value.trim() })) $("tg-token").value = ""; };
-  $("tg-link").onclick = () => tg("link");
-  $("tg-test").onclick = () => tg("test");
-  $("tg-reset").onclick = () => tg("off");
-  $("tg-off").onclick = () => { if (confirm("Telegram-berichten uitzetten?")) tg("off"); };
-  api("telegram.php").then(showTg).catch(() => {});
+  $("tg-save").onclick = async () => { if (await tg("token", { token: $("tg-token").value.trim() }, "Bot ingesteld. Koppel nu je eigen Telegram hieronder.")) $("tg-token").value = ""; };
+  // A fresh link each time (valid 30 minutes); the tab is opened first so popup blockers allow it.
+  $("tg-open").onclick = async (e) => {
+    e.preventDefault();
+    const w = window.open("", "_blank");
+    const st = await tg("start");
+    if (st && st.link) { if (w) w.location = st.link; else location.href = st.link; }
+    else if (w) w.close();
+  };
+  $("tg-check").onclick = () => tg("check", {}, "Gekoppeld! Kijk in Telegram voor het welkomstbericht.");
+  $("tg-test").onclick = () => tg("test", {}, "Testbericht verstuurd.");
+  $("tg-off").onclick = () => { if (confirm("Geen Telegram-berichten meer ontvangen?")) tg("off", {}, "Je krijgt geen berichten meer."); };
+  $("tg").addEventListener("click", (e) => {
+    if (e.target.id === "tg-bot-off" && confirm("De bot loskoppelen? Dan krijgt niemand meer berichten, tot je een nieuwe bot instelt.")) tg("bot_off", {}, "Bot losgekoppeld.");
+  });
 
-  load().then(readImport);
+  // ---------- search ----------
+  // Searches while you type (after a short pause) and on Enter; a pasted Pricewatch link gives that product.
+  let searchSeq = 0, searchTimer = 0, lastQ = "";
+  async function search(q, now = false) {
+    q = q.trim();
+    clearTimeout(searchTimer);
+    if (q.length < 2) { $("results").hidden = true; $("search-status").textContent = ""; lastQ = ""; return; }
+    if (q === lastQ && !now) return;
+    if (!now) { searchTimer = setTimeout(() => search(q, true), 450); return; }
+    lastQ = q;
+    const seq = ++searchSeq;
+    $("search-status").className = "note busy"; $("search-status").textContent = "Zoeken in de Pricewatch";
+    try {
+      const r = await api("search.php?q=" + encodeURIComponent(q));
+      if (seq !== searchSeq) return;   // a newer search is running
+      showResults(r.items, new Set(r.followed));
+      $("search-status").className = "note";
+      $("search-status").textContent = r.items.length
+        ? `${r.items.length} ${r.items.length === 1 ? "product" : "producten"} gevonden.`
+        : `Niets gevonden voor "${q}". Probeer een kortere of andere zoekterm, of plak de link van het product.`;
+    } catch (e) {
+      if (seq !== searchSeq) return;
+      $("results").hidden = true;
+      $("search-status").className = "note err"; $("search-status").textContent = e.message;
+    }
+  }
+  let found = [];
+  function showResults(list, followed) {
+    found = list;
+    $("results").innerHTML = list.map((p, i) => {
+      const has = followed.has(p.id) || items.some((it) => it.id === p.id);
+      const img = p.image ? `<img class="thumb" src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'thumb empty',textContent:'€'}))">` : `<div class="thumb empty" aria-hidden="true">€</div>`;
+      return `<li>${img}<div class="nm"><a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.name || "Product " + p.id)}</a>
+        <span>${p.price != null ? "vanaf " + money(p.price) : "prijs nog onbekend"}</span></div>
+        <button class="btn small follow" type="button" data-i="${i}" ${has ? "disabled" : ""}>${has ? "✓ In je lijst" : "+ Volgen"}</button></li>`;
+    }).join("") + (list.length ? `<li class="close"><button class="btn small link" type="button" id="results-close">Sluiten</button></li>` : "");
+    $("results").hidden = !list.length;
+  }
+  $("search-q").addEventListener("input", (e) => search(e.target.value));
+  $("search-form").onsubmit = (e) => { e.preventDefault(); search($("search-q").value, true); };
+  $("search-q").addEventListener("keydown", (e) => { if (e.key === "Escape") { $("search-q").value = ""; search(""); } });
+  $("results").addEventListener("click", async (e) => {
+    if (e.target.id === "results-close") { $("results").hidden = true; $("search-status").textContent = ""; $("search-q").focus(); return; }
+    const btn = e.target.closest(".follow");
+    if (!btn || btn.disabled) return;
+    const p = found[+btn.dataset.i];
+    btn.disabled = true; btn.textContent = "Toevoegen…";
+    const r = await add([{ ref: p.url.replace(/^https?:\/\/[^/]+/, "https://tweakers.net"), name: p.name }], $("search-status"));
+    btn.textContent = r && (r.added || r.known) ? "✓ In je lijst" : "+ Volgen";
+    btn.disabled = !!(r && (r.added || r.known));
+    if (r && r.added) { $("search-status").className = "note ok"; $("search-status").textContent = `${p.name} staat nu in je lijst. Stel een doelprijs in op de kaart.`; }
+  });
+
+  // ---------- account ----------
+  let mode = "login";
+  function setMode(m) {
+    mode = m;
+    const signup = m === "signup";
+    $("login-title").textContent = signup ? "Account aanmaken" : "Inloggen";
+    $("login-intro").textContent = signup
+      ? "Maak een account om je eigen prijsalerts te volgen. Je lijst, doelprijzen en berichten zijn alleen van jou."
+      : "Log in om je prijsalerts te zien.";
+    $("login-go").textContent = signup ? "Account aanmaken" : "Inloggen";
+    $("login-pw").autocomplete = signup ? "new-password" : "current-password";
+    $("login-pw-hint").hidden = !signup;
+    $("login-remember-row").hidden = signup;
+    $("login-switch").textContent = signup ? "Ik heb al een account" : "Nog geen account? Maak er een aan";
+    $("login-note").textContent = "";
+  }
+  $("login-switch").onclick = () => { setMode(mode === "login" ? "signup" : "login"); $("login-name").focus(); };
+  $("login-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const note = $("login-note");
+    note.className = "note"; note.textContent = mode === "signup" ? "Account wordt aangemaakt…" : "Bezig met inloggen…";
+    $("login-go").disabled = true;
+    try {
+      const r = await api("auth.php", { action: mode, name: $("login-name").value, password: $("login-pw").value, remember: $("login-remember").checked });
+      $("login-pw").value = "";
+      start(r.user);
+    } catch (err) { note.className = "note err"; note.textContent = err.message; $("login-pw").select(); }
+    $("login-go").disabled = false;
+  };
+  $("logout").onclick = async () => {
+    try { await api("auth.php", { action: "logout" }); } catch {}
+    location.reload();
+  };
+  $("pw-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const note = $("pw-note");
+    try {
+      await api("auth.php", { action: "password", old: $("pw-old").value, new: $("pw-new").value });
+      $("pw-old").value = $("pw-new").value = "";
+      note.className = "note ok"; note.textContent = "Wachtwoord gewijzigd. Andere apparaten zijn uitgelogd.";
+    } catch (err) { note.className = "note err"; note.textContent = err.message; }
+  };
+  $("open-account").onclick = () => { const p = $("account"); p.hidden = !p.hidden; $("open-account").setAttribute("aria-expanded", String(!p.hidden)); };
+
+  function showLogin() {
+    document.body.dataset.auth = "out";
+    setMode(mode);
+    $("login-name").focus();
+  }
+  let started = false;
+  function start(user) {
+    document.body.dataset.auth = "in";
+    $("who").textContent = user.name;
+    if (started) { load(); return; }
+    started = true;
+    api("telegram.php").then(showTg).catch(() => {});
+    load().then(readImport);
+    setTimeout(() => { if (!items.length) $("search-q").focus(); }, 600);
+  }
+  onUnauthorized = showLogin;
+
+  api("auth.php").then((r) => (r.user ? start(r.user) : showLogin())).catch((e) => {
+    document.body.dataset.auth = "out";
+    $("login-note").className = "note err"; $("login-note").textContent = e.message;
+  });
+
 })();
 </script>
 </body>

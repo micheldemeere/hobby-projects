@@ -821,7 +821,8 @@ void main(){
   // clock, and between them a soft band where the two flow into each other (no hard line).
   vec3 c;
   if (uSplitR < 1.5) {
-    float rr = length(p), r0 = uSplitR, r1 = uSplitR * 2.6 + 0.04;
+    float sr = uSplitR * (1.0 + uBeat * 0.7);       // the core swells on every beat
+    float rr = length(p), r0 = sr, r1 = sr * 2.6 + 0.04;
     if (rr <= r0) c = look(p, uTime);
     else if (rr >= r1) c = look(p, uTimeOuter);
     else c = mix(look(p, uTime), look(p, uTimeOuter), smoothstep(r0, r1, rr));

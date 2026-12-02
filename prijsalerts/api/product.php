@@ -1,6 +1,6 @@
 <?php
 // Fresh prices for one alert: ?id=1234567 (only products on your list).
-// Fetches Tweakers again when the saved prices are older than 3 hours, or with &force=1 when older than 5 minutes.
+// Fetches Tweakers again when the saved prices are older than an hour, or with &force=1 when older than 5 minutes.
 // &debug=1 always fetches and tells what happened, for when prices stay empty.
 declare(strict_types=1);
 require __DIR__ . '/_tw.php';

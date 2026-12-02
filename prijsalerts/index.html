@@ -92,6 +92,18 @@ details.help ol { margin: 10px 0 0; padding-left: 1.3em; color: var(--muted); fo
 .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 14px;
   grid-template-columns: 76px minmax(0, 1fr) auto; grid-template-areas: "img main price" "img chart chart" "img foot foot"; }
+.card { position: relative; padding-left: 40px; }
+.grip { position: absolute; left: 0; top: 0; bottom: 0; width: 34px; border: 0; background: none; border-radius: 10px 0 0 10px; cursor: grab; color: var(--muted);
+  display: grid; place-items: center; touch-action: none; padding: 0; }
+.grip svg { width: 12px; height: 20px; fill: currentColor; }
+.grip:hover, .grip:focus-visible { color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.grip:focus-visible { outline-offset: -2px; }
+.list.no-drag .grip { display: none; }
+.list.no-drag .card { padding-left: 16px; }
+.card.dragging { z-index: 5; cursor: grabbing; box-shadow: 0 14px 34px rgba(0,0,0,.22); border-color: var(--accent); }
+.card.dragging .grip { cursor: grabbing; color: var(--accent); }
+.card.settle { transition: transform .18s ease; }
+body.is-dragging { user-select: none; -webkit-user-select: none; }
 .card.is-deal { border-color: color-mix(in srgb, var(--good) 55%, var(--line)); box-shadow: inset 4px 0 0 var(--good); }
 .thumb { grid-area: img; width: 76px; height: 76px; border-radius: 6px; background: #fff; border: 1px solid var(--line); object-fit: contain; padding: 4px; }
 .thumb.empty { display: grid; place-items: center; color: #b7aea2; font: 28px/1 var(--display); }
@@ -148,8 +160,11 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   .price .low { font-size: 24px; }
   .price .at { grid-column: 2; grid-row: 1; }
   .foot .when { flex-basis: 100%; }
+  .card { padding-left: 36px; }
+  .grip { width: 30px; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .card.settle { transition: none; }
   .busy::after, .skel { animation: none; }
 }
 </style>
@@ -201,6 +216,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     <div class="toolbar" id="toolbar" hidden>
       <label>Sorteren
         <select id="sort">
+          <option value="own">Eigen volgorde</option>
           <option value="target">Dichtst bij doelprijs</option>
           <option value="drop">Grootste daling</option>
           <option value="price">Prijs, laag naar hoog</option>
@@ -220,6 +236,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   </section>
 </main>
 <div class="toast" id="toast" hidden role="status"></div>
+<div id="live" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div>
 
 <script>
 (() => {
@@ -235,7 +252,9 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   let items = [];
   const busy = new Set();            // ids being refreshed
   const editing = new Set();         // ids with the target form open
-  let sortBy = store.get("sort", "target");
+  let sortBy = store.get("sort", "own");
+  let drag = null;                   // the card being dragged
+  let renderLater = false;           // a render that waited for the drag to end
   let onlyDeals = store.get("deals", "0") === "1";
 
   // ---------- API ----------
@@ -282,7 +301,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   function sparkline(it) {
     const h = it.history;
     if (h.length < 2) {
-      return `<div class="chart"><div class="legend"><span>Het prijsverloop bouwt zich vanaf ${h.length ? "vandaag" : "de eerste meting"} op.</span></div></div>`;
+      return `<div class="chart"><div class="legend"><span>${h.length ? "Nog geen eerder prijsverloop gevonden; het bouwt zich vanaf vandaag op." : "Het prijsverloop verschijnt na de eerste meting."}</span></div></div>`;
     }
     const prices = h.map((p) => p[1]);
     let lo = Math.min(...prices), hi = Math.max(...prices);
@@ -301,7 +320,8 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
       line += i === 0 ? `M${x(d).toFixed(1)},${y(v).toFixed(1)}` : `H${x(d).toFixed(1)}V${y(v).toFixed(1)}`;
     });
     const area = `${line}V${H}H0Z`;
-    const fmtDay = (d) => new Date(d).toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+    const withYear = d1 - d0 > 300 * 864e5 || new Date(d0).getFullYear() !== new Date().getFullYear();
+    const fmtDay = (d) => new Date(d).toLocaleDateString("nl-NL", withYear ? { day: "numeric", month: "short", year: "numeric" } : { day: "numeric", month: "short" });
     const label = `Laagste prijs van ${fmtDay(h[0][0])} tot ${fmtDay(h[h.length - 1][0])}: tussen ${money(Math.min(...prices))} en ${money(Math.max(...prices))}`;
     return `<div class="chart">
       <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">
@@ -358,6 +378,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
       : `<button class="btn small link" type="button" data-act="edit">Doelprijs</button>`;
 
     return `<li class="card${deal ? " is-deal" : ""}" data-id="${it.id}">
+      <button class="grip" type="button" data-act="grip" aria-label="Verplaats ${esc(name)}. Sleep, of gebruik de pijltjestoetsen omhoog en omlaag." title="Sleep om de volgorde te veranderen"><svg viewBox="0 0 12 20" aria-hidden="true"><circle cx="3" cy="4" r="1.6"/><circle cx="9" cy="4" r="1.6"/><circle cx="3" cy="10" r="1.6"/><circle cx="9" cy="10" r="1.6"/><circle cx="3" cy="16" r="1.6"/><circle cx="9" cy="16" r="1.6"/></svg></button>
       ${img}
       <div class="main">
         <h3><a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a></h3>
@@ -380,13 +401,15 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   }
 
   function render() {
+    if (drag) { renderLater = true; return; }   // never rebuild the list under a finger
     const list = $("list");
     const focusId = document.activeElement?.closest?.(".card")?.dataset.id;
     const focusAct = document.activeElement?.dataset?.act || (document.activeElement?.name === "target" ? "input" : "");
 
     const shown = items.filter((it) => !onlyDeals || isDeal(it));
-    shown.sort((a, b) => { const ka = sortKey(a), kb = sortKey(b); return typeof ka === "string" ? ka.localeCompare(kb, "nl") : ka - kb; });
+    if (sortBy !== "own") shown.sort((a, b) => { const ka = sortKey(a), kb = sortKey(b); return typeof ka === "string" ? ka.localeCompare(kb, "nl") : ka - kb; });
     list.innerHTML = shown.map(card).join("");
+    list.classList.toggle("no-drag", onlyDeals || shown.length < 2);
 
     $("empty").hidden = items.length > 0;
     $("toolbar").hidden = items.length === 0;
@@ -580,9 +603,96 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     } catch (err) { toast(err.message); }
   });
 
+  // ---------- your own order: drag the grip, or use the arrow keys on it ----------
+  // Dragging while another sort is chosen starts from what you see and switches to "Eigen volgorde".
+  async function saveOrder(ids, movedId) {
+    const byId = new Map(items.map((it) => [it.id, it]));
+    items = ids.map((id) => byId.get(id)).filter(Boolean).concat(items.filter((it) => !ids.includes(it.id)));
+    if (sortBy !== "own") { sortBy = "own"; store.set("sort", sortBy); }
+    render();
+    const pos = ids.indexOf(movedId) + 1;
+    if (pos) $("live").textContent = `Verplaatst naar plek ${pos} van ${ids.length}.`;
+    try { items = (await api("save.php", { action: "order", ids })).items; render(); }
+    catch (e) { toast("De volgorde is niet bewaard: " + e.message); }
+  }
+  const shownIds = () => [...$("list").querySelectorAll(".card")].map((c) => +c.dataset.id);
+
+  $("list").addEventListener("keydown", (e) => {
+    const grip = e.target.closest(".grip");
+    if (!grip || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    e.preventDefault();
+    const id = +grip.closest(".card").dataset.id;
+    const ids = shownIds(), i = ids.indexOf(id), j = i + (e.key === "ArrowUp" ? -1 : 1);
+    if (j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    saveOrder(ids, id).then(() => $("list").querySelector(`.card[data-id="${id}"] .grip`)?.focus());
+    $("list").querySelector(`.card[data-id="${id}"] .grip`)?.focus();
+  });
+
+  $("list").addEventListener("pointerdown", (e) => {
+    const grip = e.target.closest(".grip");
+    if (!grip || e.button > 0 || drag) return;
+    e.preventDefault();
+    const el = grip.closest(".card");
+    const r = el.getBoundingClientRect();
+    drag = { el, grip, id: +el.dataset.id, grabY: e.clientY - r.top, y: e.clientY, before: shownIds().join(), scroll: 0 };
+    el.classList.add("dragging");
+    document.body.classList.add("is-dragging");
+    drag.timer = setInterval(() => { if (drag.scroll) { scrollBy(0, drag.scroll); follow(); } }, 16);
+  });
+
+  // Move the card to the slot under the pointer, and keep it under the pointer.
+  function follow() {
+    const { el } = drag;
+    for (const other of [...$("list").children]) {
+      if (other === el || !other.classList.contains("card")) continue;
+      const r = other.getBoundingClientRect(), mid = r.top + r.height / 2;
+      const after = el.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING;
+      if (after && drag.y > mid) other.after(el);
+      else if (!after && drag.y < mid) other.before(el);
+    }
+    el.style.transform = "";
+    el.style.transform = `translateY(${drag.y - drag.grabY - el.getBoundingClientRect().top}px)`;
+  }
+  // Listen on the window: moving the card in the list would otherwise lose the pointer.
+  addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    drag.y = e.clientY;
+    const edge = 70;
+    drag.scroll = e.clientY < edge ? -Math.ceil((edge - e.clientY) / 6) : e.clientY > innerHeight - edge ? Math.ceil((e.clientY - innerHeight + edge) / 6) : 0;
+    follow();
+  });
+  function endDrag() {
+    if (!drag) return;
+    const { el, id, before, timer } = drag;
+    clearInterval(timer);
+    el.classList.add("settle");
+    el.style.transform = "";
+    setTimeout(() => el.classList.remove("settle", "dragging"), 180);
+    document.body.classList.remove("is-dragging");
+    drag = null;
+    const ids = shownIds();
+    if (ids.join() !== before) saveOrder(ids, id);
+    else if (renderLater) render();
+    renderLater = false;
+  }
+  addEventListener("pointerup", endDrag);
+  addEventListener("pointercancel", endDrag);
+
   $("sort").onchange = (e) => { sortBy = e.target.value; store.set("sort", sortBy); render(); };
   $("only-deals").onclick = () => { onlyDeals = !onlyDeals; store.set("deals", onlyDeals ? "1" : "0"); render(); };
   $("refresh-all").onclick = () => enqueue(items.map((it) => it.id), true);
+
+  // While the page is open, prices older than an hour are fetched again (checked every 5 minutes and when you come back to the page).
+  const HOUR = 3600;
+  function refreshOld() {
+    const now = Date.now() / 1000;
+    const old = items.filter((it) => !busy.has(it.id) && now - (it.fetched || 0) > HOUR).map((it) => it.id);
+    if (old.length) enqueue(old);
+    else render();   // keeps "x min geleden bijgewerkt" current
+  }
+  setInterval(() => { if (!document.hidden) refreshOld(); }, 5 * 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshOld(); });
 
   load().then(readImport);
 })();

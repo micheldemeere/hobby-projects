@@ -1,34 +1,40 @@
 <?php
-// Shared code for the Prijsalerts API scripts (list.php, product.php, save.php, refresh.php).
+// Shared code for the Prijsalerts API scripts (auth.php, list.php, product.php, save.php, telegram.php, refresh.php).
 // Loaded with require; requesting this file directly does nothing.
 //
 // What it does
-// - Your alerts (Tweakers Pricewatch product + your own target price) are stored in alerts.json.
-// - For each product the public Pricewatch page is fetched and read: name, image and the shops
-//   with their prices. The lowest price of each day is kept, which builds the price history.
+// - Anyone can make an account on the page. Each account has its own alerts (a Tweakers Pricewatch product plus
+//   an own target price), its own order and its own Telegram chat.
+// - For each product the public Pricewatch page is fetched and read: name, image and the shops with their prices.
+//   Prices and price history are shared by all accounts: a product is fetched once, however many people follow it.
 //
 // Where data lives
 // - In a folder `prijsalerts-data` in the folder ABOVE the website root (not reachable over the web),
 //   or in the folder named by the environment variable PRIJSALERTS_DATA. PHP must be able to write there.
+//   users.json (accounts, password hashes), sessions.json, users/<id>/alerts.json, products/, history/, telegram.json.
 //
 // Security
-// - Only Tweakers Pricewatch pages can be fetched, built from a product number: no arbitrary URLs.
-// - Only products on your own list are fetched. Requests must come from this site, with a per-IP rate limit.
-// - Changes (save.php) need a POST with a custom header, which a different site cannot send.
-// - Put the whole /prijsalerts/ folder behind a password in Plesk (Password-Protected Directories)
-//   so only you can see and change your list.
+// - Every script except auth.php needs a logged-in account. Passwords are stored with password_hash; a login gives
+//   a random token in an HttpOnly cookie, of which only the SHA-256 is stored.
+// - Only Tweakers Pricewatch pages can be fetched, built from a product number: no arbitrary URLs, and only products
+//   on the logged-in account's list. Requests must come from this site, with per-IP rate limits.
+// - Changes need a POST with a custom header, which a different site cannot send.
+// - Limits: MAX_USERS accounts, SIGNUPS_PER_IP new accounts per IP per day, MAX_ALERTS products per account.
+// - Forgot a password? Remove that account from users.json; its list stays in users/<id>/ (delete that too if wanted).
 //
 // Cookie wall
 // - Tweakers may show its privacy/cookie page instead of the product page to a server.
-//   Then copy the Cookie header your own browser sends to tweakers.net (developer tools, Network tab)
-//   into a file `tweakers.cookie` in the folder ABOVE the website root, or into the environment
-//   variable TWEAKERS_COOKIE. A logged-out browser's cookies are enough; you never need your login.
-// - TWEAKERS_BASE exists only for local testing against a fake.
+//   Then copy the cookies of a browser that is not logged in to tweakers.net (developer tools, Console:
+//   copy(document.cookie)) into a file `tweakers.cookie` in the folder ABOVE the website root, or into the
+//   environment variable TWEAKERS_COOKIE.
+// - TWEAKERS_BASE and TELEGRAM_BASE exist only for local testing against fakes.
 
 declare(strict_types=1);
 
 const RATE_LIMIT = 300;            // requests per IP per 10 minutes, across all scripts
-const MAX_ALERTS = 300;
+const MAX_ALERTS = 200;            // products per account
+const MAX_USERS = 100;
+const SIGNUPS_PER_IP = 3;          // new accounts per IP per day
 const FRESH_FOR = 3600;            // a product page is fetched again after an hour
 const FORCE_AFTER = 5 * 60;        // "Ververs" fetches again only if the last fetch is 5 minutes old
 const KEEP_DAYS = 20 * 366;        // price history length (Tweakers' own history can go back years)
@@ -41,7 +47,7 @@ function fail(int $code, string $msg): never {
     exit;
 }
 
-function start_api(string $method = 'GET'): void {
+function start_api(string $method = 'GET', bool $auth = true): void {
     header('Content-Type: application/json; charset=utf-8');
     header('X-Content-Type-Options: nosniff');
     header('Cache-Control: no-store');
@@ -53,11 +59,24 @@ function start_api(string $method = 'GET'): void {
     if ($site !== '' && $site !== 'same-origin' && $site !== 'none') fail(403, 'Niet toegestaan.');
     $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
     if ($origin !== '' && parse_url($origin, PHP_URL_HOST) !== parse_url('//' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST)) fail(403, 'Niet toegestaan.');
+    if ($method === 'POST' && ($_SERVER['HTTP_X_PRIJSALERTS'] ?? '') !== '1') fail(403, 'Niet toegestaan.');
 
-    $hitsFile = data_dir('tmp') . '/rl-' . hash('sha256', $_SERVER['REMOTE_ADDR'] ?? '') . '-' . intdiv(time(), 600);
-    $hits = (int)@file_get_contents($hitsFile) + 1;
-    @file_put_contents($hitsFile, (string)$hits, LOCK_EX);
-    if ($hits > RATE_LIMIT) fail(429, 'Even rustig aan: probeer het over een paar minuten opnieuw.');
+    if (ip_count('rl', 600) > RATE_LIMIT) fail(429, 'Even rustig aan: probeer het over een paar minuten opnieuw.');
+    if ($auth && current_user() === null) fail(401, 'Log eerst in.');
+}
+
+// Counter per IP per time window; $add = 0 only reads.
+function ip_count(string $kind, int $window, int $add = 1): int {
+    $f = data_dir('tmp') . "/$kind-" . hash('sha256', $_SERVER['REMOTE_ADDR'] ?? '') . '-' . intdiv(time(), $window);
+    $n = (int)@file_get_contents($f) + $add;
+    if ($add) @file_put_contents($f, (string)$n, LOCK_EX);
+    return $n;
+}
+
+function json_input(int $max = 200000): array {
+    $in = json_decode((string)file_get_contents('php://input', false, null, 0, $max), true);
+    if (!is_array($in)) fail(400, 'Ongeldige aanvraag.');
+    return $in;
 }
 
 function above_webroot(): string {
@@ -78,36 +97,127 @@ function read_json(string $file, array $default = []): array {
     return is_array($v) ? $v : $default;
 }
 
-function write_json(string $file, array $value): void {
+function write_json(string $file, array $value, bool $private = false): void {
     $tmp = $file . '.' . bin2hex(random_bytes(4));
     if (@file_put_contents($tmp, json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) === false || !@rename($tmp, $file)) {
         @unlink($tmp);
         fail(503, 'De server kan niet opslaan in de datamap.');
     }
+    if ($private) @chmod($file, 0600);
 }
 
-// Run $fn with the alert list, under a lock; whatever $fn returns as list is saved.
-function with_alerts(callable $fn): array {
-    $lock = fopen(data_dir() . '/alerts.lock', 'c');
+// Run $fn with the contents of a JSON file, under a lock; whatever $fn returns (not null) is saved.
+function locked(string $file, array $default, callable $fn, bool $private = false): array {
+    $lock = fopen($file . '.lock', 'c');
     flock($lock, LOCK_EX);
     try {
-        $list = read_json(data_dir() . '/alerts.json', ['items' => []]);
-        $new = $fn($list);
-        if ($new !== null) write_json(data_dir() . '/alerts.json', $new);
-        return $new ?? $list;
+        $cur = read_json($file, $default);
+        $new = $fn($cur);
+        if ($new !== null) write_json($file, $new, $private);
+        return $new ?? $cur;
     } finally {
         flock($lock, LOCK_UN);
         fclose($lock);
     }
 }
 
-function alerts(): array {
-    return read_json(data_dir() . '/alerts.json', ['items' => []])['items'] ?? [];
+// ---------- Accounts and sessions ----------
+// users.json: {"users": [{"id", "name", "hash", "v", "admin", "created", "tg_chat", "tg_name", "tg_code", "tg_until"}]}
+// "v" goes up when the password changes, which ends that account's other sessions.
+
+const SESSION_COOKIE = 'prijsalerts_sessie';
+const SESSION_SHORT = 12 * 3600;          // without "ingelogd blijven"
+const SESSION_LONG = 90 * 86400;          // with "ingelogd blijven"
+const LOGIN_TRIES = 5;                    // failed logins per IP per 15 minutes
+
+function users_file(): string { return data_dir() . '/users.json'; }
+function users(): array { return read_json(users_file(), ['users' => []])['users'] ?? []; }
+function with_users(callable $fn): array {
+    return locked(users_file(), ['users' => []], function (array $d) use ($fn) {
+        $new = $fn($d['users'] ?? []);
+        return $new === null ? null : ['users' => array_values($new)];
+    }, true)['users'];
+}
+function user_by_id(int $uid): ?array {
+    foreach (users() as $u) if ((int)$u['id'] === $uid) return $u;
+    return null;
+}
+function user_by_name(string $name): ?array {
+    foreach (users() as $u) if (mb_strtolower($u['name']) === mb_strtolower(trim($name))) return $u;
+    return null;
+}
+// Changes fields of one account.
+function update_user(int $uid, array $fields): void {
+    with_users(function (array $us) use ($uid, $fields) {
+        foreach ($us as &$u) if ((int)$u['id'] === $uid) $u = array_merge($u, $fields);
+        return $us;
+    });
 }
 
-function find_alert(int $id): ?array {
-    foreach (alerts() as $a) if ((int)$a['id'] === $id) return $a;
+function sessions(): array {
+    $now = time();
+    return array_filter(read_json(data_dir() . '/sessions.json'), fn($s) => ($s['until'] ?? 0) > $now);
+}
+
+// The logged-in account, or null.
+function current_user(): ?array {
+    static $cache = false;
+    if ($cache !== false) return $cache;
+    $token = (string)($_COOKIE[SESSION_COOKIE] ?? '');
+    $s = $token !== '' ? (sessions()[hash('sha256', $token)] ?? null) : null;
+    $u = $s ? user_by_id((int)$s['uid']) : null;
+    return $cache = ($u && (int)($u['v'] ?? 0) === (int)($s['v'] ?? -1)) ? $u : null;
+}
+function uid(): int { return (int)(current_user()['id'] ?? 0); }
+
+function set_session_cookie(string $value, int $until): void {
+    setcookie(SESSION_COOKIE, $value, [
+        'expires' => $until, 'path' => dirname($_SERVER['SCRIPT_NAME'] ?? '/prijsalerts/api/', 2) . '/',
+        'secure' => ($_SERVER['HTTPS'] ?? '') !== '' && ($_SERVER['HTTPS'] ?? '') !== 'off',
+        'httponly' => true, 'samesite' => 'Strict',
+    ]);
+}
+
+function start_session(array $user, bool $remember): void {
+    $token = bin2hex(random_bytes(32));
+    $until = time() + ($remember ? SESSION_LONG : SESSION_SHORT);
+    locked(data_dir() . '/sessions.json', [], function (array $all) use ($token, $until, $user) {
+        $now = time();
+        $all = array_filter($all, fn($s) => ($s['until'] ?? 0) > $now);
+        $all[hash('sha256', $token)] = ['uid' => (int)$user['id'], 'until' => $until, 'v' => (int)($user['v'] ?? 0)];
+        return $all;
+    }, true);
+    set_session_cookie($token, $remember ? $until : 0);
+}
+
+function end_session(): void {
+    $token = (string)($_COOKIE[SESSION_COOKIE] ?? '');
+    if ($token !== '') locked(data_dir() . '/sessions.json', [], function (array $all) use ($token) {
+        unset($all[hash('sha256', $token)]);
+        return $all;
+    }, true);
+    set_session_cookie('', time() - 3600);
+}
+
+// ---------- Lists ----------
+// users/<id>/alerts.json: {"items": [{"id", "slug", "name", "target", "added"}]} in the account's own order.
+
+function alerts_file(int $uid): string { return data_dir("users/$uid") . '/alerts.json'; }
+function with_alerts(int $uid, callable $fn): array {
+    return locked(alerts_file($uid), ['items' => []], $fn);
+}
+function alerts(int $uid): array {
+    return read_json(alerts_file($uid), ['items' => []])['items'] ?? [];
+}
+function find_alert(int $uid, int $id): ?array {
+    foreach (alerts($uid) as $a) if ((int)$a['id'] === $id) return $a;
     return null;
+}
+// Every account's list: [uid => items].
+function all_alerts(): array {
+    $out = [];
+    foreach (users() as $u) $out[(int)$u['id']] = alerts((int)$u['id']);
+    return $out;
 }
 
 // "https://tweakers.net/pricewatch/1234567/naam-van-product.html" (or /specificaties/, /prijzen/ ...) → [id, slug].
@@ -291,7 +401,8 @@ function history_file(int $id): string { return data_dir('history') . "/$id.json
 // With $debug, also returns what happened along the way.
 function refresh_product(array $alert, bool $debug = false): array {
     $id = (int)$alert['id'];
-    $url = product_url($id, (string)($alert['slug'] ?? ''));
+    $alert['slug'] = (string)($alert['slug'] ?? '');
+    $url = product_url($id, $alert['slug']);
     $page = fetch_page($url);
     $finalHost = (string)parse_url($page['final'], PHP_URL_HOST);
     $data = ['fetched' => time(), 'error' => ''];
@@ -320,7 +431,10 @@ function refresh_product(array $alert, bool $debug = false): array {
     write_json(cache_file($id), $data);
 
     // Only drops are reported (not the first price, not rises).
-    if ($data['error'] === '' && $data['low'] !== null && $was !== null && $data['low'] < $was - 0.005) notify_drop($alert, $data, $was);
+    $followers = [];   // [uid => that account's alert for this product]
+    foreach (all_alerts() as $uid => $items) foreach ($items as $a) if ((int)$a['id'] === $id) $followers[$uid] = $a;
+    if ($data['error'] === '' && $data['low'] !== null && $was !== null && $data['low'] < $was - 0.005)
+        foreach ($followers as $uid => $a) notify_drop($uid, $a, $data, $was);
 
     if ($data['error'] === '' && $data['low'] !== null) {
         $h = read_json(history_file($id));
@@ -345,12 +459,13 @@ function refresh_product(array $alert, bool $debug = false): array {
     }
 
     // The first good fetch fills in the name and the full url when they were unknown.
-    if ($parsed && $parsed['name'] !== '' && (($alert['name'] ?? '') === '' || ($alert['slug'] ?? '') === '')) {
-        $slug = $parsed['url'] !== '' ? (parse_product_ref($parsed['url'])[1] ?? '') : '';
-        with_alerts(function (array $list) use ($id, $parsed, $slug) {
-            foreach ($list['items'] as &$a) if ((int)$a['id'] === $id) {
-                if (($a['name'] ?? '') === '') $a['name'] = $parsed['name'];
-                if (($a['slug'] ?? '') === '' && $slug !== '') $a['slug'] = $slug;
+    $slug = $parsed && $parsed['url'] !== '' ? (parse_product_ref($parsed['url'])[1] ?? '') : '';
+    if ($parsed && $parsed['name'] !== '') foreach ($followers as $uid => $a) {
+        if (($a['name'] ?? '') !== '' && (($a['slug'] ?? '') !== '' || $slug === '')) continue;
+        with_alerts($uid, function (array $list) use ($id, $parsed, $slug) {
+            foreach ($list['items'] as &$x) if ((int)$x['id'] === $id) {
+                if (($x['name'] ?? '') === '') $x['name'] = $parsed['name'];
+                if (($x['slug'] ?? '') === '' && $slug !== '') $x['slug'] = $slug;
             }
             return $list;
         });
@@ -366,16 +481,15 @@ function refresh_product(array $alert, bool $debug = false): array {
 }
 
 // ---------- Telegram: a message when a lowest price drops ----------
-// Your own bot (made with @BotFather) sends you the messages. Its token and your chat are stored in telegram.json
-// in the data folder; they are set up from the page (telegram.php) and never sent back to the browser.
-// TELEGRAM_BASE exists only for local testing against a fake.
+// One bot for the whole site, set up once by the owner (the first account) with a token from @BotFather;
+// stored in telegram.json, never sent back to the browser. Every account links its own chat: the page gives a
+// link t.me/<bot>?start=<code>, the bot receives "/start <code>", and tg_poll() matches the code to the account.
 
 function telegram(): array { return read_json(data_dir() . '/telegram.json'); }
 function save_telegram(?array $t): void {
     $f = data_dir() . '/telegram.json';
     if ($t === null) { @unlink($f); return; }
-    write_json($f, $t);
-    @chmod($f, 0600);
+    write_json($f, $t, true);
 }
 
 function tg_call(string $token, string $method, array $params = []): ?array {
@@ -390,17 +504,47 @@ function tg_call(string $token, string $method, array $params = []): ?array {
     return is_array($r) ? $r : null;
 }
 
-function tg_send(string $html): bool {
+function tg_send(int $chat, string $html): bool {
     $t = telegram();
-    if (empty($t['token']) || empty($t['chat'])) return false;
-    $r = tg_call($t['token'], 'sendMessage', ['chat_id' => $t['chat'], 'text' => $html, 'parse_mode' => 'HTML', 'link_preview_options' => ['is_disabled' => true]]);
+    if (empty($t['token']) || !$chat) return false;
+    $r = tg_call($t['token'], 'sendMessage', ['chat_id' => $chat, 'text' => $html, 'parse_mode' => 'HTML', 'link_preview_options' => ['is_disabled' => true]]);
     return (bool)($r['ok'] ?? false);
+}
+
+// Reads new messages to the bot and links accounts whose code came in with /start. Returns the uids linked now.
+function tg_poll(): array {
+    $t = telegram();
+    if (empty($t['token'])) return [];
+    $u = tg_call($t['token'], 'getUpdates', ['offset' => (int)($t['offset'] ?? 0), 'allowed_updates' => ['message'], 'timeout' => 0]);
+    if (!($u['ok'] ?? false)) return [];
+    $linked = [];
+    $last = (int)($t['offset'] ?? 0) - 1;
+    foreach ($u['result'] ?? [] as $up) {
+        $last = max($last, (int)$up['update_id']);
+        $m = $up['message'] ?? null;
+        if (!$m || ($m['chat']['type'] ?? '') !== 'private') continue;
+        if (!preg_match('~^/start\s+([a-f0-9]{16})$~', trim((string)($m['text'] ?? '')), $c)) continue;
+        $chat = (int)$m['chat']['id'];
+        $name = trim(($m['chat']['first_name'] ?? '') . ' ' . ($m['chat']['last_name'] ?? ''));
+        with_users(function (array $us) use ($c, $chat, $name, &$linked) {
+            foreach ($us as &$x) if (($x['tg_code'] ?? '') === $c[1] && ($x['tg_until'] ?? 0) > time()) {
+                $x['tg_chat'] = $chat; $x['tg_name'] = $name; unset($x['tg_code'], $x['tg_until']);
+                $linked[] = (int)$x['id'];
+            }
+            return $us;
+        });
+    }
+    if ($last >= (int)($t['offset'] ?? 0)) { $t['offset'] = $last + 1; save_telegram($t); }
+    foreach ($linked as $uid) tg_send((int)user_by_id($uid)['tg_chat'], "👋 Prijsalerts is gekoppeld. Je krijgt hier een bericht als de laagste prijs van een van je producten daalt.");
+    return $linked;
 }
 
 function eur(float $p): string { return '€ ' . number_format($p, 2, ',', '.'); }
 
-// "📉 Sonos Arc Ultra Zwart: € 899,00 → € 849,00 (−€ 50,00) bij Coolblue", plus the target and a link.
-function notify_drop(array $alert, array $data, float $was): void {
+// "📉 Sonos Arc Ultra Zwart: € 899,00 → € 849,00 (−€ 50,00) bij Coolblue", plus the account's target and a link.
+function notify_drop(int $uid, array $alert, array $data, float $was): void {
+    $chat = (int)(user_by_id($uid)['tg_chat'] ?? 0);
+    if (!$chat) return;
     $e = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
     $now = (float)$data['low'];
     $name = ($data['name'] ?? '') ?: (($alert['name'] ?? '') ?: 'Product ' . $alert['id']);
@@ -410,7 +554,7 @@ function notify_drop(array $alert, array $data, float $was): void {
     if ($target !== null) $msg .= $now <= $target ? "\n✅ Onder je doelprijs van " . eur((float)$target) . '!' : "\nDoel " . eur((float)$target) . ', nog ' . eur($now - $target) . ' erboven';
     $url = ($data['url'] ?? '') ?: product_url((int)$alert['id'], (string)($alert['slug'] ?? ''));
     $msg .= "\n<a href=\"{$e($url)}\">Bekijk op Tweakers</a>";
-    tg_send($msg);
+    tg_send($chat, $msg);
 }
 
 // Tweakers' own price history, so the chart starts when the product came into the Pricewatch instead of when

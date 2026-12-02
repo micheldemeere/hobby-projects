@@ -6,9 +6,13 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require __DIR__ . '/_tw.php';
 
-foreach (alerts() as $a) {
+// Every product on anyone's list, once (prices are shared). Then link new Telegram chats.
+$products = [];
+foreach (all_alerts() as $items) foreach ($items as $a) $products[(int)$a['id']] ??= $a;
+foreach ($products as $a) {
     $saved = read_json(cache_file((int)$a['id']));
     if (time() - (int)($saved['fetched'] ?? 0) < FRESH_FOR - 300) continue;   // 5 min slack, so an hourly task never skips one
     $d = refresh_product($a);
     echo $a['id'], ' ', $d['error'] !== '' ? 'FOUT: ' . $d['error'] : '€ ' . number_format((float)$d['low'], 2, ',', '.'), "\n";
 }
+tg_poll();

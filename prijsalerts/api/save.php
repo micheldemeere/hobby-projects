@@ -1,5 +1,5 @@
 <?php
-// Change your list. POST JSON with the header "X-Prijsalerts: 1" (another site cannot send that header):
+// Change your own list. POST JSON with the header "X-Prijsalerts: 1" (another site cannot send that header):
 //   {"action":"add", "items":[{"ref":"https://tweakers.net/pricewatch/1234567/naam.html", "target":199, "name":"..."}]}
 //   {"action":"target", "id":1234567, "target":179.5}     (target null removes it)
 //   {"action":"remove", "id":1234567}
@@ -8,10 +8,7 @@
 declare(strict_types=1);
 require __DIR__ . '/_tw.php';
 start_api('POST');
-if (($_SERVER['HTTP_X_PRIJSALERTS'] ?? '') !== '1') fail(403, 'Niet toegestaan.');
-
-$in = json_decode((string)file_get_contents('php://input', false, null, 0, 200000), true);
-if (!is_array($in)) fail(400, 'Ongeldige aanvraag.');
+$in = json_input();
 
 function target_of(mixed $v): ?float {
     if ($v === null || $v === '') return null;
@@ -20,7 +17,7 @@ function target_of(mixed $v): ?float {
 }
 
 $report = ['added' => 0, 'known' => 0, 'invalid' => 0];
-$list = with_alerts(function (array $list) use ($in, &$report) {
+$list = with_alerts(uid(), function (array $list) use ($in, &$report) {
     $items = $list['items'] ?? [];
     $idx = [];
     foreach ($items as $i => $a) $idx[(int)$a['id']] = $i;

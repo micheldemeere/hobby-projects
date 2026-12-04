@@ -27,7 +27,7 @@ $services = requested_services();
 // Keep the order the page sends (your own service order): discover takes turns in that order.
 if (!$services) fail(400, 'Kies eerst je diensten.');
 
-cached("discover5|$type|$sort|$genre|$page|" . ($kids ? 'k' : '') . ($recent ? 'r' : '') . '|' . implode(',', $services), 3600 * 6, function () use ($type, $sort, $genre, $page, $services, $kids, $recent) {
+cached("discover6|$type|$sort|$genre|$page|" . ($kids ? 'k' : '') . ($recent ? 'r' : '') . '|' . implode(',', $services), 3600 * 6, function () use ($type, $sort, $genre, $page, $services, $kids, $recent) {
     $map = provider_ids($type);
     $missing = array_values(array_filter($services, fn($s) => empty($map[$s])));
     $found = array_values(array_diff($services, $missing));
@@ -86,10 +86,13 @@ cached("discover5|$type|$sort|$genre|$page|" . ($kids ? 'k' : '') . ($recent ? '
 
     // Which services each result is on, so the page can show their logos (fetched in parallel).
     $preqs = [];
-    foreach ($rows as $i => $r) $preqs[$i] = ["/$type/" . (int)$r['id'] . '/watch/providers', []];
-    $provs = $preqs ? tmdb_many($preqs) : [];
+    foreach ($rows as $i => $r) $preqs[$i] = info_req($r, $type);
+    $infos = $preqs ? tmdb_many($preqs) : [];
     return [
-        'results' => array_map(fn($i, $r) => card($r, $type) + ['stream' => watch_names($provs[$i]['results'][COUNTRY] ?? [])], array_keys($rows), $rows),
+        'results' => array_map(function ($i, $r) use ($infos, $type) {
+            $info = info_parse($infos[$i] ?? null, $type);
+            return card($r, $type) + ['stream' => watch_names($info['prov']), 'age' => $info['age']];
+        }, array_keys($rows), $rows),
         'page'    => $page,
         'pages'   => $more ? min(5, $page + 1) : $page,
         'missing' => $missing,

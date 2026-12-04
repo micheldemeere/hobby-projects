@@ -111,7 +111,18 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .hit .noposter { aspect-ratio: 2 / 3; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--muted); font: 20px/1.1 var(--display); background: var(--line); }
 .hit .body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 12px 12px; }
 .hit h3 { margin: 0; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
-.hit .meta { font: 12px/1 var(--mono); color: var(--muted); }
+.hit .meta { font: 12px/1 var(--mono); color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* Dutch age rating (Kijkwijzer), coloured from green (all ages) to red (18). */
+.age { display: inline-grid; place-items: center; min-width: 22px; height: 18px; padding: 0 4px; border-radius: 4px;
+  font: 700 10px/1 var(--body); color: #fff; background: #6b6b78; letter-spacing: 0; flex: none; }
+.age[data-age="AL"] { background: #1f9d55; }
+.age[data-age="6"] { background: #6aa121; }
+.age[data-age="9"] { background: #b39b00; }
+.age[data-age="12"] { background: #d97a00; }
+.age[data-age="14"] { background: #d95a00; }
+.age[data-age="16"] { background: #cf3a1c; }
+.age[data-age="18"] { background: #b0122c; }
+.sugg .m .age { margin-left: 6px; vertical-align: 1px; }
 /* One row at the bottom of every card: the first service, then "+N" for the others (hover or tap shows them). */
 .hit .on { position: relative; align-self: stretch; display: flex; flex-wrap: nowrap; gap: 6px; margin-top: auto; padding-top: 4px; }
 .on a { display: inline-flex; align-items: center; gap: 6px; font: 600 12px/1 var(--body); text-decoration: none; border-radius: 5px;
@@ -496,6 +507,15 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   document.addEventListener("click", e => { if (!e.target.closest(".more-svc")) document.querySelectorAll(".more-svc.is-open").forEach(w => { w.classList.remove("is-open"); w.querySelector("button").setAttribute("aria-expanded", "false"); }); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".more-svc.is-open").forEach(w => { w.classList.remove("is-open"); w.querySelector("button").setAttribute("aria-expanded", "false"); w.querySelector("button").focus(); }); });
 
+  // Age label: "AL" (alle leeftijden) or the minimum age; nothing when unknown.
+  function ageTag(age) {
+    if (!age) return "";
+    const tag = el("span", { className: "age", textContent: age, title: age === "AL" ? "Kijkwijzer: alle leeftijden" : `Kijkwijzer: ${age} jaar en ouder`,
+      ariaLabel: age === "AL" ? "Alle leeftijden" : `${age} jaar en ouder` });
+    tag.setAttribute("data-age", age);
+    return tag;
+  }
+
   // One poster card, used by search and discover. `on` = your services that have it (only known in search).
   function makeCard(r, on) {
     const pic = r.poster
@@ -504,7 +524,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     const open = el("button", { type: "button", className: "open", ariaLabel: `Meer over ${r.title}`, onclick() { openTitle(r); } }, [pic]);
     const body = el("div", { className: "body" }, [
       el("button", { type: "button", className: "open", onclick() { openTitle(r); } }, [el("h3", { textContent: r.title })]),
-      el("span", { className: "meta", textContent: [r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ") }),
+      el("span", { className: "meta" }, [[r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · "), ageTag(r.age)]),
     ]);
     if (on && on.length) body.append(serviceRow(r, on));
     else if (on) {
@@ -633,9 +653,9 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
         onmousedown(e) { e.preventDefault(); }, onclick() { pick(i); } }, [
         r.thumb ? el("img", { src: r.thumb, alt: "", loading: "lazy" }) : el("span", { className: "nothumb" }),
         el("span", {}, [el("span", { className: "t", textContent: r.title }),
-          el("span", { className: "m", textContent: off
+          el("span", { className: "m" }, [off
             ? (othersOf(r).length && !onMine(r.stream).length && kidsOk(r) ? `${[r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ")} · op ${othersOf(r).slice(0, 2).join(", ")}` : whyNot(r))
-            : [r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · ") })]),
+            : [r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · "), ageTag(r.age)])]),
         off ? "" : el("span", { className: "badges", ariaLabel: `Op ${onActive(r.stream).map(x => x.name).join(", ")}` }, onActive(r.stream).slice(0, 3).map(badge)),
       ]);
     });
@@ -738,7 +758,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       t.type === "tv" ? (t.seasons ? `${t.seasons} seizoen${t.seasons > 1 ? "en" : ""}` : "") : (t.runtime ? `${Math.floor(t.runtime / 60)}u ${t.runtime % 60}m` : ""),
       t.rating ? `★ ${t.rating}` : ""].filter(Boolean).join(" · ");
     const mine = onMine(t.stream);
-    const info = el("div", { className: "info" }, [el("h3", { textContent: t.title }), el("span", { className: "meta", textContent: meta })]);
+    const info = el("div", { className: "info" }, [el("h3", { textContent: t.title }), el("span", { className: "meta" }, [ageTag(t.age), t.age ? " " : "", meta])]);
     info.append(el("h4", { textContent: "Op jouw diensten" }), mine.length
       ? el("div", { className: "on" }, mine.map(s => serviceChip(s, t)))
       : el("p", { className: "other", textContent: "Staat nu niet bij jouw diensten." }));

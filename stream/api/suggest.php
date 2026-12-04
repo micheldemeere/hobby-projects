@@ -12,10 +12,10 @@ $q = trim((string)($_GET['q'] ?? ''));
 if ($q === '' || mb_strlen($q) > 100) fail(400, 'Typ minstens 1 teken.');
 $services = requested_services();
 
-cached('suggest7|' . mb_strtolower($q) . '|' . implode(',', $services), 3600 * 6, function () use ($q, $services) {
+cached('suggest8|' . mb_strtolower($q) . '|' . implode(',', $services), 3600 * 6, function () use ($q, $services) {
     $rows = [];   // key => [tmdb row, stream names]
     foreach (search_with_providers($q) as $x) {
-        if (suggest_match($x['r'], $q)) $rows[$x['r']['media_type'] . $x['r']['id']] = [$x['r'], $x['stream'], $x['paid']];
+        if (suggest_match($x['r'], $q)) $rows[$x['r']['media_type'] . $x['r']['id']] = [$x['r'], $x['stream'], $x['paid'], $x['age']];
     }
     if ($services) {
         // Matching titles among the popular ones on your services, so popular titles are never missed.
@@ -23,11 +23,11 @@ cached('suggest7|' . mb_strtolower($q) . '|' . implode(',', $services), 3600 * 6
         usort($hits, fn($a, $b) => ($b['popularity'] ?? 0) <=> ($a['popularity'] ?? 0));
         $hits = array_slice($hits, 0, 30);
         $reqs = [];
-        foreach ($hits as $i => $r) $reqs[$i] = ["/{$r['media_type']}/" . (int)$r['id'] . '/watch/providers', []];
-        $provs = $reqs ? tmdb_many($reqs) : [];
+        foreach ($hits as $i => $r) $reqs[$i] = info_req($r, $r['media_type']);
+        $infos = $reqs ? tmdb_many($reqs) : [];
         foreach ($hits as $i => $r) {
-            $prov = $provs[$i]['results'][COUNTRY] ?? [];
-            $rows[$r['media_type'] . $r['id']] = [$r, watch_names($prov), paid_names($prov)];
+            $info = info_parse($infos[$i] ?? null, $r['media_type']);
+            $rows[$r['media_type'] . $r['id']] = [$r, watch_names($info['prov']), paid_names($info['prov']), $info['age']];
         }
     }
 
@@ -35,11 +35,11 @@ cached('suggest7|' . mb_strtolower($q) . '|' . implode(',', $services), 3600 * 6
     $rows = array_values(array_filter($rows, fn($x) => $x[1] || $x[2]));
     usort($rows, fn($a, $b) => ($b[0]['popularity'] ?? 0) <=> ($a[0]['popularity'] ?? 0));
     $out = [];
-    foreach ($rows as [$r, $stream, $paid]) {
+    foreach ($rows as [$r, $stream, $paid, $age]) {
         $c = card($r, $r['media_type']);
         $c['thumb'] = !empty($r['poster_path']) ? (getenv('TMDB_IMG') ?: 'https://image.tmdb.org/t/p/w92') . $r['poster_path'] : '';
         unset($c['poster']);
-        $out[] = $c + ['stream' => $stream, 'paid' => $paid];
+        $out[] = $c + ['stream' => $stream, 'paid' => $paid, 'age' => $age];
     }
     return ['results' => $out];
 });

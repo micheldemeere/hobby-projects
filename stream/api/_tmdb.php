@@ -127,6 +127,29 @@ function paid_names(array $prov): array {
     return array_values(array_unique(array_merge(provider_names($prov, 'rent'), provider_names($prov, 'buy'))));
 }
 
+// One request per title for where it streams in NL and its Dutch age rating (Kijkwijzer), fetched in parallel.
+function info_req(array $r, string $type): array {
+    return ["/$type/" . (int)$r['id'], ['append_to_response' => 'watch/providers,' . ($type === 'tv' ? 'content_ratings' : 'release_dates')]];
+}
+function info_parse(?array $d, string $type): array {
+    return ['prov' => $d['watch/providers']['results'][COUNTRY] ?? [], 'age' => nl_age($d ?? [], $type)];
+}
+
+// Dutch Kijkwijzer age: "AL" (all ages) or 6, 9, 12, 14, 16, 18; '' when TMDB has none for NL.
+function nl_age(array $d, string $type): string {
+    $found = '';
+    if ($type === 'tv') {
+        foreach ($d['content_ratings']['results'] ?? [] as $c) if (($c['iso_3166_1'] ?? '') === COUNTRY) $found = (string)($c['rating'] ?? '');
+    } else {
+        foreach ($d['release_dates']['results'] ?? [] as $c) {
+            if (($c['iso_3166_1'] ?? '') !== COUNTRY) continue;
+            foreach ($c['release_dates'] ?? [] as $rd) if (trim((string)($rd['certification'] ?? '')) !== '') { $found = (string)$rd['certification']; break; }
+        }
+    }
+    $found = strtoupper(trim($found));
+    return in_array($found, ['AL', '6', '9', '12', '14', '16', '18'], true) ? $found : '';
+}
+
 // Search TMDB and add where each film/series streams in the Netherlands, most popular first.
 // Very short queries (1-2 letters) look at two result pages, so enough remain after filtering to your services.
 function search_with_providers(string $q): array {
@@ -144,12 +167,13 @@ function search_with_providers(string $q): array {
     }
     usort($items, fn($a, $b) => ($b['popularity'] ?? 0) <=> ($a['popularity'] ?? 0));
     $reqs = [];
-    foreach ($items as $i => $r) $reqs[$i] = ["/{$r['media_type']}/" . (int)$r['id'] . '/watch/providers', []];
-    $provs = $reqs ? tmdb_many($reqs) : [];
+    foreach ($items as $i => $r) $reqs[$i] = info_req($r, $r['media_type']);
+    $infos = $reqs ? tmdb_many($reqs) : [];
     $out = [];
     foreach ($items as $i => $r) {
-        $prov = $provs[$i]['results'][COUNTRY] ?? [];
-        $out[] = ['r' => $r, 'stream' => watch_names($prov), 'paid' => paid_names($prov), 'link' => (string)($prov['link'] ?? '')];
+        $info = info_parse($infos[$i] ?? null, $r['media_type']);
+        $prov = $info['prov'];
+        $out[] = ['r' => $r, 'stream' => watch_names($prov), 'paid' => paid_names($prov), 'link' => (string)($prov['link'] ?? ''), 'age' => $info['age']];
     }
     return $out;
 }

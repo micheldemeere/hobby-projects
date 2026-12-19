@@ -104,10 +104,17 @@ function tmdb_get(string $path, array $params = []): ?array {
 }
 
 // Serve from cache when fresh; otherwise run $make, cache and print its result.
+// Every answer carries `updated` (when it was fetched from TMDB). With ?fresh=1 the page asks for new data now;
+// that is honoured once the cached copy is a few minutes old, so repeated taps don't hammer TMDB.
+const FRESH_MIN_AGE = 180;
 function cached(string $name, int $ttl, callable $make): never {
     $file = tmp_dir() . '/c-' . hash('sha256', $name);
-    if (is_readable($file) && filemtime($file) > time() - $ttl) { readfile($file); exit; }
-    $json = json_encode($make(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $age = is_readable($file) ? time() - filemtime($file) : PHP_INT_MAX;
+    $wantFresh = ($_GET['fresh'] ?? '') === '1' && $age > FRESH_MIN_AGE;
+    if ($age < $ttl && !$wantFresh) { readfile($file); exit; }
+    $data = $make();
+    if (is_array($data)) $data['updated'] = time();
+    $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     @file_put_contents($file, $json, LOCK_EX);
     echo $json;
     exit;
@@ -210,11 +217,11 @@ function requested_services(): array {
     return array_values(array_intersect(explode(',', (string)($_GET['services'] ?? '')), array_keys(SERVICE_MATCH)));
 }
 
-// The most popular films and series on the given services (5 pages of each, ~200 titles), cached for 12 hours.
+// The most popular films and series on the given services (5 pages of each, ~200 titles), cached for 3 hours.
 // Used to suggest everything that starts with one or two letters.
 function popular_pool(array $services): array {
     $file = tmp_dir() . '/pool-' . hash('sha256', implode(',', $services));
-    if (is_readable($file) && filemtime($file) > time() - 12 * 3600) return json_decode((string)file_get_contents($file), true) ?: [];
+    if (is_readable($file) && filemtime($file) > time() - 3 * 3600) return json_decode((string)file_get_contents($file), true) ?: [];
     $reqs = [];
     foreach (['movie', 'tv'] as $type) {
         $map = provider_ids($type);

@@ -91,6 +91,12 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .results .jw { border-style: dashed; }
 .status { margin: 0; color: var(--muted); font-size: 14px; }
 .status:empty { display: none; }
+.fresh-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 0; }
+.fresh-row .updated { font: 12px/1.3 var(--mono); color: var(--muted); }
+.fresh-row .updated:empty { display: none; }
+.link-btn { border: 0; background: none; padding: 4px 0; cursor: pointer; font: 500 12px/1 var(--mono); color: var(--accent);
+  text-decoration: underline; text-underline-offset: 3px; }
+.new-pill { padding: 7px 12px; font-size: 13px; }
 /* Titles found but not on your services (or outside your filter), with the reason; tap opens the title. */
 .other-sec { display: grid; gap: 12px; margin-top: 8px; }
 .on a.other-svc { --bg: var(--line); --fg: var(--ink); }
@@ -254,6 +260,11 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       <select id="genre" aria-label="Genre"><option value="0">Alle genres</option></select>
     </div>
     <div class="svc-filter disc-svc" id="disc-svc-filter" role="group" aria-label="Ontdekken op"></div>
+    <div class="fresh-row">
+      <span class="updated" id="disc-updated"></span>
+      <button class="link-btn" id="disc-refresh" type="button" hidden>Ververs</button>
+      <button class="btn primary new-pill" id="disc-new" type="button" hidden>Nieuwe titels tonen</button>
+    </div>
     <p class="status" id="disc-status" aria-live="polite"></p>
     <ul class="hits" id="disc"></ul>
     <button class="btn more" id="more" type="button" hidden>Meer laden</button>
@@ -447,9 +458,9 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   }
   const isMine = name => myServices().some(s => PROVIDER_MATCH[s.id]?.test(name));
 
-  async function api(path) {
+  async function api(path, init = {}) {
     try {
-      const res = await fetch(`api/${path}`, { headers: { Accept: "application/json" } });
+      const res = await fetch(`api/${path}`, { headers: { Accept: "application/json" }, ...init });
       const data = await res.json().catch(() => ({ error: "Onverwacht antwoord van de server." }));
       if (!res.ok && !data.error) data.error = `Mislukt (${res.status}).`;
       return data;
@@ -712,24 +723,86 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       ...(data.genres || []).map(g => el("option", { value: String(g.id), textContent: g.name })));
     sel.value = "0"; disc.genre = "0";
   }
-  async function loadDiscover(more = false) {
+  // The discover request for a page with the current filters.
+  const discUrl = (page, fresh) => {
+    const ids = activeServices().map(s => s.id);
+    return `discover.php?type=${disc.type}&sort=${disc.sort}&genre=${disc.genre}&page=${page}&services=${ids.join(",")}`
+      + `${disc.age === "kids" ? "&kids=1" : ""}${disc.age === "kids" && disc.sort === "popular" ? "&recent=1" : ""}${fresh ? "&fresh=1" : ""}`;
+  };
+  // "Bijgewerkt …" under the Ontdekken filters: when this list was fetched from TMDB.
+  function showUpdated(ts) {
+    if (!ts) return;
+    disc.updated = ts;
+    const d = new Date(ts * 1000), now = new Date();
+    const time = d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+    const day = d.toDateString() === now.toDateString() ? "vandaag" : d.toLocaleDateString("nl-NL", { day: "numeric", month: "long" });
+    document.getElementById("disc-updated").textContent = `Bijgewerkt ${day} om ${time}`;
+    document.getElementById("disc-refresh").hidden = false;
+  }
+  const shownIds = () => [...document.querySelectorAll("#disc .hit")].map(li => li.dataset.key).join(",");
+
+  async function loadDiscover(more = false, fresh = false) {
     const status = document.getElementById("disc-status"), grid = document.getElementById("disc"), btn = document.getElementById("more");
     const ids = activeServices().map(s => s.id);
-    if (!more) { disc.page = 1; grid.replaceChildren(); }
+    if (!more) { disc.page = 1; grid.replaceChildren(); document.getElementById("disc-new").hidden = true; }
     btn.hidden = true;
     if (!ids.length) { status.textContent = "Kies eerst je diensten via Mijn diensten."; return; }
     const seq = ++disc.seq;
     status.textContent = "Laden…";
-    const data = await api(`discover.php?type=${disc.type}&sort=${disc.sort}&genre=${disc.genre}&page=${disc.page}&services=${ids.join(",")}${disc.age === "kids" ? "&kids=1" : ""}${disc.age === "kids" && disc.sort === "popular" ? "&recent=1" : ""}`);
+    const data = await api(discUrl(disc.page, fresh), fresh ? { cache: "no-store" } : {});
     if (seq !== disc.seq) return;
+    applyDiscover(data, more);
+  }
+  // Show a discover answer: the first page replaces the list, later pages are added.
+  function applyDiscover(data, more) {
+    const status = document.getElementById("disc-status"), grid = document.getElementById("disc"), btn = document.getElementById("more");
     if (data.error) { status.textContent = data.error; return; }
+    if (!more) { grid.replaceChildren(); disc.page = 1; document.getElementById("disc-new").hidden = true; showUpdated(data.updated); }
+    disc.lastCheck = Date.now();
     const missing = (data.missing || []).map(id => byId[id]?.name).filter(Boolean);
     status.textContent = (grid.children.length || (data.results || []).length ? "" : "Niets gevonden met deze filters. ")
       + (missing.length ? `TMDB kent ${missing.join(" en ")} niet als dienst in Nederland, dus die ${missing.length > 1 ? "staan" : "staat"} hier niet tussen.` : "");
-    grid.append(...(data.results || []).map(r => ({ r, on: onActive(r.stream) })).filter(c => c.on.length && (disc.age !== "kids" || isKidsTitle(c.r))).map(c => makeCard(c.r, c.on)));
+    grid.append(...discCards(data));
     disc.pages = data.pages || 1;
     btn.hidden = disc.page >= disc.pages;
   }
+  function discCards(data) {
+    return (data.results || []).map(r => ({ r, on: onActive(r.stream) }))
+      .filter(c => c.on.length && (disc.age !== "kids" || isKidsTitle(c.r)))
+      .map(c => { const li = makeCard(c.r, c.on); li.dataset.key = `${c.r.type}${c.r.id}`; return li; });
+  }
+
+  // Keep Ontdekken current: every 15 minutes while the page is open, and when you come back to it after a while,
+  // fetch the first page again. If the titles changed: at the top with nothing open, update in place;
+  // otherwise offer "Nieuwe titels tonen" so the list doesn't shift under you.
+  const CHECK_EVERY = 15 * 60 * 1000;
+  async function checkForNew() {
+    if (document.visibilityState !== "visible" || !activeServices().length) return;
+    if (Date.now() - (disc.lastCheck || 0) < CHECK_EVERY - 1000) return;
+    disc.lastCheck = Date.now();
+    const seq = disc.seq;
+    const data = await api(discUrl(1, false), { cache: "no-store" });   // skip the browser's copy, ask the server
+    if (data.error || seq !== disc.seq) return;
+    showUpdated(data.updated);
+    const fresh = discCards(data);
+    const newIds = fresh.map(li => li.dataset.key).join(",");
+    const current = shownIds();
+    if (newIds && !current.startsWith(newIds)) {
+      const busy = disc.page > 1 || document.getElementById("tdlg").open || window.scrollY > document.getElementById("disc").offsetTop;
+      disc.pending = data;
+      if (busy) document.getElementById("disc-new").hidden = false;
+      else applyDiscover(data, false);
+    }
+  }
+  setInterval(checkForNew, 60 * 1000);
+  document.addEventListener("visibilitychange", checkForNew);
+  document.getElementById("disc-refresh").addEventListener("click", () => loadDiscover(false, true));
+  document.getElementById("disc-new").addEventListener("click", () => {
+    disc.seq++;   // ignore any slower request still on its way
+    if (disc.pending) applyDiscover(disc.pending, false); else loadDiscover();
+    document.getElementById("disc-title").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  });
+
   document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", async () => {
     const key = ["sort", "age", "type"].find(k => b.dataset[k]);
     if (disc[key] === b.dataset[key]) return;

@@ -27,7 +27,7 @@ $services = requested_services();
 // Keep the order the page sends (your own service order): discover takes turns in that order.
 if (!$services) fail(400, 'Kies eerst je diensten.');
 
-cached("discover6|$type|$sort|$genre|$page|" . ($kids ? 'k' : '') . ($recent ? 'r' : '') . '|' . implode(',', $services), 3600 * 6, function () use ($type, $sort, $genre, $page, $services, $kids, $recent) {
+cached("discover7|$type|$sort|$genre|$page|" . ($kids ? 'k' : '') . ($recent ? 'r' : '') . '|' . implode(',', $services), 3600, function () use ($type, $sort, $genre, $page, $services, $kids, $recent) {
     $map = provider_ids($type);
     $missing = array_values(array_filter($services, fn($s) => empty($map[$s])));
     $found = array_values(array_diff($services, $missing));
@@ -40,8 +40,9 @@ cached("discover6|$type|$sort|$genre|$page|" . ($kids ? 'k' : '') . ($recent ? '
         'sort_by' => $sort === 'new' ? "$dateField.desc" : 'popularity.desc',
     ];
     if ($sort === 'new') {
+        // Newest first, up to today. No minimum number of votes: brand-new titles have none yet.
+        // Empty placeholder entries are skipped below by requiring a poster.
         $base["$dateField.lte"] = date('Y-m-d');
-        $base['vote_count.gte'] = 5;   // skip empty placeholder entries
     }
     if ($recent) {   // popular among recent releases (used by Kids)
         $base["$dateField.gte"] = date('Y-m-d', strtotime('-2 years'));
@@ -70,7 +71,8 @@ cached("discover6|$type|$sort|$genre|$page|" . ($kids ? 'k' : '') . ($recent ? '
     $more = false;
     foreach ($found as $svc) {
         $d = $lists[$svc] ?? [];
-        $columns[] = array_slice($d['results'] ?? [], $offset % 20, $per);
+        $list = array_values(array_filter($d['results'] ?? [], fn($r) => !empty($r['poster_path'])));
+        $columns[] = array_slice($list, $offset % 20, $per);
         if ((int)($d['total_results'] ?? 0) > $offset + $per) $more = true;
     }
     $rows = [];

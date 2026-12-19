@@ -12,7 +12,7 @@ $q = trim((string)($_GET['q'] ?? ''));
 if ($q === '' || mb_strlen($q) > 100) fail(400, 'Typ minstens 1 teken.');
 $services = requested_services();
 
-cached('suggest8|' . mb_strtolower($q) . '|' . implode(',', $services), 3600 * 6, function () use ($q, $services) {
+cached('suggest9|' . mb_strtolower($q) . '|' . implode(',', $services), 3600, function () use ($q, $services) {
     $rows = [];   // key => [tmdb row, stream names]
     foreach (search_with_providers($q) as $x) {
         if (suggest_match($x['r'], $q)) $rows[$x['r']['media_type'] . $x['r']['id']] = [$x['r'], $x['stream'], $x['paid'], $x['age']];

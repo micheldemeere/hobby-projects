@@ -10,7 +10,7 @@ $type = ($_GET['type'] ?? '') === 'tv' ? 'tv' : 'movie';
 $id = (int)($_GET['id'] ?? 0);
 if ($id <= 0) fail(400, 'Onbekende titel.');
 
-cached("title3|$type|$id", 3600 * 6, function () use ($type, $id) {
+cached("title4|$type|$id", 3600, function () use ($type, $id) {
     $r = tmdb_get("/$type/$id", ['language' => LANG, 'append_to_response' => 'watch/providers,videos,' . ($type === 'tv' ? 'content_ratings' : 'release_dates'), 'include_video_language' => 'nl,en']);
     if ($r === null) fail(404, 'Titel niet gevonden.');
     $prov = $r['watch/providers']['results'][COUNTRY] ?? [];

@@ -1,11 +1,14 @@
 <?php
 // Stream 1 discover: what is popular or new on your services in the Netherlands.
 //   ?type=movie|tv  &sort=popular|new  &services=netflix,disney,...  &genre=<TMDB genre id>  &page=1..5  &kids=1
+//   sort=new means "newly added to your services" (see _track.php); until anything has been added since
+//   Stream 1 started keeping track, it falls back to the newest releases (mode "release").
 //   &recent=1  only titles released in the last two years
 //   ?genres=movie|tv  returns the genre list instead.
 // See _tmdb.php for how the key is kept on the server and how this is secured.
 declare(strict_types=1);
 require __DIR__ . '/_tmdb.php';
+require __DIR__ . '/_track.php';
 start_api();
 
 if (isset($_GET['genres'])) {
@@ -27,11 +30,37 @@ $services = requested_services();
 // Keep the order the page sends (your own service order): discover takes turns in that order.
 if (!$services) fail(400, 'Kies eerst je diensten.');
 
-cached("discover7|$type|$sort|$genre|$page|" . ($kids ? 'k' : '') . ($recent ? 'r' : '') . '|' . implode(',', $services), 3600, function () use ($type, $sort, $genre, $page, $services, $kids, $recent) {
+cached("discover8|$type|$sort|$genre|$page|" . ($kids ? 'k' : '') . ($recent ? 'r' : '') . '|' . implode(',', $services), 3600, function () use ($type, $sort, $genre, $page, $services, $kids, $recent) {
     $map = provider_ids($type);
     $missing = array_values(array_filter($services, fn($s) => empty($map[$s])));
     $found = array_values(array_diff($services, $missing));
     if (!$found) return ['results' => [], 'page' => $page, 'pages' => 0, 'missing' => $missing];
+
+    if ($sort === 'new') {
+        // New on your services: what has appeared on them since Stream 1 started keeping track.
+        $store = track($type, $found, $map);
+        $since = array_intersect_key($store['since'] ?? [], array_flip($found));
+        $added = added_titles($store, $found, $kids, $genre, $type);
+        if ($added) {
+            $slice = array_slice($added, ($page - 1) * 20, 20);
+            $preqs = [];
+            foreach ($slice as $i => $x) $preqs[$i] = info_req($x['r'], $type);
+            $infos = $preqs ? tmdb_many($preqs) : [];
+            return [
+                'mode'    => 'added',
+                'results' => array_map(function ($i, $x) use ($infos, $type) {
+                    $info = info_parse($infos[$i] ?? null, $type);
+                    return card($x['r'], $type) + ['stream' => watch_names($info['prov']), 'age' => $info['age'], 'added' => $x['added']];
+                }, array_keys($slice), $slice),
+                'page'    => $page,
+                'pages'   => min(5, (int)ceil(count($added) / 20)),
+                'missing' => $missing,
+                'tracking_since' => $since ? min($since) : time(),
+            ];
+        }
+        // Nothing added yet since tracking started: show the newest releases below, and say so.
+        $trackingSince = $since ? min($since) : time();
+    }
 
     $dateField = $type === 'movie' ? 'primary_release_date' : 'first_air_date';
     $base = [
@@ -91,6 +120,7 @@ cached("discover7|$type|$sort|$genre|$page|" . ($kids ? 'k' : '') . ($recent ? '
     foreach ($rows as $i => $r) $preqs[$i] = info_req($r, $type);
     $infos = $preqs ? tmdb_many($preqs) : [];
     return [
+        'mode'    => $sort === 'new' ? 'release' : 'popular',
         'results' => array_map(function ($i, $r) use ($infos, $type) {
             $info = info_parse($infos[$i] ?? null, $type);
             return card($r, $type) + ['stream' => watch_names($info['prov']), 'age' => $info['age']];
@@ -98,5 +128,5 @@ cached("discover7|$type|$sort|$genre|$page|" . ($kids ? 'k' : '') . ($recent ? '
         'page'    => $page,
         'pages'   => $more ? min(5, $page + 1) : $page,
         'missing' => $missing,
-    ];
+    ] + ($sort === 'new' ? ['tracking_since' => $trackingSince ?? time()] : []);
 });

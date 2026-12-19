@@ -117,6 +117,7 @@ h1 { margin: 0; font: clamp(36px, 8vw, 64px)/.95 var(--display); letter-spacing:
 .hit .noposter { aspect-ratio: 2 / 3; display: grid; place-items: center; padding: 12px; text-align: center; color: var(--muted); font: 20px/1.1 var(--display); background: var(--line); }
 .hit .body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 12px 12px; }
 .hit h3 { margin: 0; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
+.hit .added { font: 600 11px/1.2 var(--mono); color: var(--accent); }
 .hit .meta { font: 12px/1 var(--mono); color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 /* Dutch age rating (Kijkwijzer), coloured from green (all ages) to red (18). */
 .age { display: inline-grid; place-items: center; min-width: 22px; height: 18px; padding: 0 4px; border-radius: 4px;
@@ -251,7 +252,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
       </div>
       <div class="seg" role="group" aria-label="Sorteren">
         <button type="button" data-sort="popular" aria-pressed="true">Populair</button>
-        <button type="button" data-sort="new" aria-pressed="false">Nieuw</button>
+        <button type="button" data-sort="new" aria-pressed="false" title="Net toegevoegd aan je diensten">Nieuw</button>
       </div>
       <div class="seg" role="group" aria-label="Soort">
         <button type="button" data-type="movie" aria-pressed="true">Films</button>
@@ -518,6 +519,12 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
   document.addEventListener("click", e => { if (!e.target.closest(".more-svc")) document.querySelectorAll(".more-svc.is-open").forEach(w => { w.classList.remove("is-open"); w.querySelector("button").setAttribute("aria-expanded", "false"); }); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".more-svc.is-open").forEach(w => { w.classList.remove("is-open"); w.querySelector("button").setAttribute("aria-expanded", "false"); w.querySelector("button").focus(); }); });
 
+  // "18 dec" (or "vandaag") for a Unix time.
+  function shortDate(ts) {
+    const d = new Date(ts * 1000);
+    return d.toDateString() === new Date().toDateString() ? "vandaag" : d.toLocaleDateString("nl-NL", { day: "numeric", month: "short" }).replace(".", "");
+  }
+
   // Age label: "AL" (alle leeftijden) or the minimum age; nothing when unknown.
   function ageTag(age) {
     if (!age) return "";
@@ -536,6 +543,7 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     const body = el("div", { className: "body" }, [
       el("button", { type: "button", className: "open", onclick() { openTitle(r); } }, [el("h3", { textContent: r.title })]),
       el("span", { className: "meta" }, [[r.type === "tv" ? "Serie" : "Film", r.year].filter(Boolean).join(" · "), ageTag(r.age)]),
+      r.added ? el("span", { className: "added", textContent: `Nieuw sinds ${shortDate(r.added)}` }) : "",
     ]);
     if (on && on.length) body.append(serviceRow(r, on));
     else if (on) {
@@ -760,7 +768,12 @@ footer { font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid 
     if (!more) { grid.replaceChildren(); disc.page = 1; document.getElementById("disc-new").hidden = true; showUpdated(data.updated); }
     disc.lastCheck = Date.now();
     const missing = (data.missing || []).map(id => byId[id]?.name).filter(Boolean);
-    status.textContent = (grid.children.length || (data.results || []).length ? "" : "Niets gevonden met deze filters. ")
+    // Nieuw = newly added to your services. Until anything has been added since tracking started, the server
+    // shows the newest releases instead (mode "release"), and we say so.
+    const trackNote = data.mode === "release" && data.tracking_since
+      ? `Stream 1 houdt sinds ${shortDate(data.tracking_since)} bij wat er nieuw op je diensten komt. Zodra er iets bijkomt, staat het hier; tot die tijd zie je de nieuwste releases. `
+      : "";
+    status.textContent = trackNote + (grid.children.length || (data.results || []).length ? "" : "Niets gevonden met deze filters. ")
       + (missing.length ? `TMDB kent ${missing.join(" en ")} niet als dienst in Nederland, dus die ${missing.length > 1 ? "staan" : "staat"} hier niet tussen.` : "");
     grid.append(...discCards(data));
     disc.pages = data.pages || 1;

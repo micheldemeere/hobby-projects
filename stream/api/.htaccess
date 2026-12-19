@@ -2,3 +2,6 @@
 <Files "_tmdb.php">
   Require all denied
 </Files>
+<Files "_track.php">
+  Require all denied
+</Files>

@@ -1022,7 +1022,7 @@ void main(){
     // the third colour follows the fractal's own layers, drifting slowly with time and the mids
     float band = 0.5 + 0.5 * sin(trap * 9.0 + length(p) * 6.0 - uTime * 0.3);
     base = mix(base, uCol3 * (0.4 + 0.6 * ao), band * 0.65);
-    col = base * (0.38 + 0.95 * dif * (0.35 + 0.65 * sha) * (1.0 + uKick * 0.6)) * (0.55 + 0.45 * ao);
+    col = base * (0.5 + 1.0 * dif * (0.4 + 0.6 * sha) * (1.0 + uKick * 0.6)) * (0.65 + 0.35 * ao);
     col += uCol1 * spec * 0.35 * sha;
     col += uCol2 * rim * (0.5 + uTreb * 0.3) * ao;
     col = mix(col, bg, 1.0 - exp(-0.35 * t * t));          // haze into the distance
@@ -1600,21 +1600,21 @@ const opScene = p => p.opScene ?? (p.warp % OP_NAMES.length);
    tilt: 0 looks straight at the centre, higher skims along the surface. The first four follow
    the reference clips (green dive, porous moon rock, stepped stone ridge, ivory on violet). */
 const FRAC_SCENES = [
-  { name: "Green Dive",    kind: 0, par: [8, 0, 1, 0],      jc: [0, 0, 0],          col1: [0.45, 1.0, 0.15], col2: [0.05, 0.25, 0.02], col3: [0.45, 1.0, 0.15], bg: [0.02, 0.06, 0.01], alt: 0.06, tilt: 0.95 },
-  { name: "Moon Rock",     kind: 4, par: [1.2, 0, 1.6, 0],  jc: [0, 0, 0],          col1: [0.85, 0.8, 0.82], col2: [0.22, 0.18, 0.32], col3: [0.85, 0.8, 0.82], bg: [0.14, 0.12, 0.24], alt: 0.06, tilt: 1.0 },
-  { name: "Stone Ridge",   kind: 1, par: [2.0, 0, 5.0, 0],  jc: [0, 0, 0],          col1: [0.86, 0.8, 0.82], col2: [0.2, 0.16, 0.34], col3: [0.86, 0.8, 0.82], bg: [0.08, 0.06, 0.2],  alt: 0.06, tilt: 0.85 },
-  { name: "Ivory Violet",  kind: 0, par: [8, 0, 1, 0],      jc: [0, 0, 0],          col1: [1.0, 0.94, 0.88], col2: [0.42, 0.25, 0.85], col3: [1.0, 0.94, 0.88], bg: [0.2, 0.14, 0.4],  alt: 0.06, tilt: 1.1 },
-  { name: "Colour Drift",  kind: 1, par: [-1.5, 0, 2.6, 0], jc: [0, 0, 0],          col1: [1.0, 0.55, 0.95], col2: [0.35, 0.05, 0.3], col3: [1.0, 0.55, 0.95], bg: [0.2, 0.03, 0.18], alt: 0.05, tilt: 1.05, drift: 1 },
-  { name: "Amber Bulb",    kind: 0, par: [6, 0, 1, 0],      jc: [0, 0, 0],          col1: [1.0, 0.72, 0.25], col2: [0.35, 0.08, 0.02], col3: [0.95, 0.2, 0.45], bg: [0.06, 0.02, 0.0], alt: 0.06, tilt: 0.7 },
-  { name: "Julia Coral",   kind: 0, par: [8, 1, 1, 0],      jc: [0.35, 0.45, -0.3], col1: [1.0, 0.55, 0.55], col2: [0.4, 0.05, 0.25], col3: [0.2, 0.85, 0.9], bg: [0.08, 0.0, 0.05], alt: 0.06, tilt: 0.8 },
-  { name: "Ice Box",       kind: 1, par: [-1.6, 0, 3.0, 0], jc: [0, 0, 0],          col1: [0.75, 0.95, 1.0], col2: [0.05, 0.25, 0.45], col3: [0.85, 0.4, 1.0], bg: [0.01, 0.05, 0.1], alt: 0.06, tilt: 0.75 },
-  { name: "Menger Halls",  kind: 2, par: [0, 0, 1.0, 0.6],  jc: [0, 0, 0],          col1: [0.92, 0.95, 1.0], col2: [0.15, 0.2, 0.5],  col3: [1.0, 0.75, 0.2], bg: [0.02, 0.03, 0.1], alt: 0.06, tilt: 0.9 },
-  { name: "Crystal Tetra", kind: 3, par: [0, 0, 1.1, 0.4],  jc: [0, 0, 0],          col1: [0.85, 0.7, 1.0],  col2: [0.3, 0.05, 0.55], col3: [0.2, 1.0, 0.7], bg: [0.05, 0.0, 0.1], alt: 0.06, tilt: 0.6 },
-  { name: "Lava Caves",    kind: 4, par: [1.3, 0, 1.9, 0],  jc: [0, 0, 0],          col1: [1.0, 0.5, 0.15],  col2: [0.5, 0.02, 0.0],  col3: [1.0, 0.9, 0.3], bg: [0.08, 0.01, 0.0], alt: 0.06, tilt: 1.0 },
-  { name: "Deep Teal",     kind: 0, par: [4, 0, 1, 0],      jc: [0, 0, 0],          col1: [0.3, 1.0, 0.85],  col2: [0.0, 0.2, 0.25],  col3: [0.95, 0.35, 0.8], bg: [0.0, 0.04, 0.05], alt: 0.06, tilt: 1.0 },
-  { name: "Toxic Box",     kind: 1, par: [2.5, 0, 6.0, 0.15], jc: [0, 0, 0],        col1: [0.85, 1.0, 0.2],  col2: [0.2, 0.0, 0.3],   col3: [1.0, 0.3, 0.6], bg: [0.03, 0.0, 0.06], alt: 0.06, tilt: 0.9 },
-  { name: "Ghost Sponge",  kind: 2, par: [0, 0, 1.0, 2.0],  jc: [0, 0, 0],          col1: [0.9, 0.85, 1.0],  col2: [0.45, 0.3, 0.6],  col3: [0.35, 0.85, 1.0], bg: [0.12, 0.1, 0.18], alt: 0.06, tilt: 1.0 },
-  { name: "Neon Julia",    kind: 0, par: [5, 1, 1, 0],      jc: [-0.4, 0.5, 0.35],  col1: [1.0, 0.35, 0.95], col2: [0.1, 0.2, 0.9],   col3: [1.0, 0.85, 0.2], bg: [0.03, 0.0, 0.08], alt: 0.06, tilt: 0.75 },
+  { name: "Green Dive",    kind: 0, par: [8, 0, 1, 0],      jc: [0, 0, 0],          col1: [0.45, 1.0, 0.15], col2: [0.05, 0.25, 0.02], col3: [0.45, 1.0, 0.15], bg: [0.02, 0.06, 0.01], alt: 0.07, tilt: 0.75 },
+  { name: "Moon Rock",     kind: 4, par: [1.2, 0, 1.6, 0],  jc: [0, 0, 0],          col1: [0.85, 0.8, 0.82], col2: [0.22, 0.18, 0.32], col3: [0.85, 0.8, 0.82], bg: [0.14, 0.12, 0.24], alt: 0.09, tilt: 0.75 },
+  { name: "Stone Ridge",   kind: 1, par: [2.0, 0, 5.0, 0],  jc: [0, 0, 0],          col1: [0.86, 0.8, 0.82], col2: [0.2, 0.16, 0.34], col3: [0.86, 0.8, 0.82], bg: [0.08, 0.06, 0.2],  alt: 0.25, tilt: 0.75 },
+  { name: "Ivory Violet",  kind: 0, par: [8, 0, 1, 0],      jc: [0, 0, 0],          col1: [1.0, 0.94, 0.88], col2: [0.42, 0.25, 0.85], col3: [1.0, 0.94, 0.88], bg: [0.2, 0.14, 0.4],  alt: 0.07, tilt: 0.75 },
+  { name: "Colour Drift",  kind: 1, par: [-1.5, 0, 2.6, 0], jc: [0, 0, 0],          col1: [1.0, 0.55, 0.95], col2: [0.35, 0.05, 0.3], col3: [1.0, 0.55, 0.95], bg: [0.2, 0.03, 0.18], alt: 0.25, tilt: 0.75, drift: 1 },
+  { name: "Amber Bulb",    kind: 0, par: [6, 0, 1, 0],      jc: [0, 0, 0],          col1: [1.0, 0.72, 0.25], col2: [0.35, 0.08, 0.02], col3: [0.95, 0.2, 0.45], bg: [0.06, 0.02, 0.0], alt: 0.07, tilt: 0.7 },
+  { name: "Julia Coral",   kind: 0, par: [8, 1, 1, 0],      jc: [0.35, 0.45, -0.3], col1: [1.0, 0.55, 0.55], col2: [0.4, 0.05, 0.25], col3: [0.2, 0.85, 0.9], bg: [0.08, 0.0, 0.05], alt: 0.07, tilt: 0.75 },
+  { name: "Ice Box",       kind: 1, par: [-1.6, 0, 3.0, 0], jc: [0, 0, 0],          col1: [0.75, 0.95, 1.0], col2: [0.05, 0.25, 0.45], col3: [0.85, 0.4, 1.0], bg: [0.01, 0.05, 0.1], alt: 0.25, tilt: 0.75 },
+  { name: "Menger Halls",  kind: 2, par: [0, 0, 1.0, 0.6],  jc: [0, 0, 0],          col1: [0.92, 0.95, 1.0], col2: [0.15, 0.2, 0.5],  col3: [1.0, 0.75, 0.2], bg: [0.02, 0.03, 0.1], alt: 0.32, tilt: 0.75 },
+  { name: "Crystal Tetra", kind: 3, par: [0, 0, 1.1, 0.4],  jc: [0, 0, 0],          col1: [0.85, 0.7, 1.0],  col2: [0.3, 0.05, 0.55], col3: [0.2, 1.0, 0.7], bg: [0.05, 0.0, 0.1], alt: 0.18, tilt: 0.6 },
+  { name: "Lava Caves",    kind: 4, par: [1.3, 0, 1.9, 0],  jc: [0, 0, 0],          col1: [1.0, 0.5, 0.15],  col2: [0.5, 0.02, 0.0],  col3: [1.0, 0.9, 0.3], bg: [0.08, 0.01, 0.0], alt: 0.09, tilt: 0.75 },
+  { name: "Deep Teal",     kind: 0, par: [4, 0, 1, 0],      jc: [0, 0, 0],          col1: [0.3, 1.0, 0.85],  col2: [0.0, 0.2, 0.25],  col3: [0.95, 0.35, 0.8], bg: [0.0, 0.04, 0.05], alt: 0.07, tilt: 0.75 },
+  { name: "Toxic Box",     kind: 1, par: [2.5, 0, 6.0, 0.15], jc: [0, 0, 0],        col1: [0.85, 1.0, 0.2],  col2: [0.2, 0.0, 0.3],   col3: [1.0, 0.3, 0.6], bg: [0.03, 0.0, 0.06], alt: 0.25, tilt: 0.75 },
+  { name: "Ghost Sponge",  kind: 2, par: [0, 0, 1.0, 2.0],  jc: [0, 0, 0],          col1: [0.9, 0.85, 1.0],  col2: [0.45, 0.3, 0.6],  col3: [0.35, 0.85, 1.0], bg: [0.12, 0.1, 0.18], alt: 0.32, tilt: 0.75 },
+  { name: "Neon Julia",    kind: 0, par: [5, 1, 1, 0],      jc: [-0.4, 0.5, 0.35],  col1: [1.0, 0.35, 0.95], col2: [0.1, 0.2, 0.9],   col3: [1.0, 0.85, 0.2], bg: [0.03, 0.0, 0.08], alt: 0.07, tilt: 0.75 },
 ];
 let fracDeck = [];
 function nextFracScene(not) {

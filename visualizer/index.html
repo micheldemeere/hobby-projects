@@ -133,6 +133,7 @@ body.ui-on .hud > * { pointer-events: auto; }
     <button type="button" data-style="psy" aria-pressed="false">Psychedelic</button>
     <button type="button" data-style="op" aria-pressed="false">Op Art</button>
     <button type="button" data-style="milk" aria-pressed="false">Milkdrop</button>
+    <button type="button" data-style="frac" aria-pressed="false">Fractal</button>
   </div>
   <button id="bFull" type="button">Fullscreen</button>
   <div class="more">
@@ -864,8 +865,179 @@ void main(){
   o = vec4(c, 1.0);
 }`;
 
+
+// The Fractal style: real 3D fractals, raymarched. The camera glides low over the surface of a
+// Mandelbulb, Mandelbox, Menger sponge, Sierpinski tetrahedron or a porous Apollonian stone,
+// lit like rock or neon. Two scenes melt into each other by blending their distance fields.
+const FRAC = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform vec2 uRes;
+uniform float uTime, uMix, uKick, uBass, uTreb;
+uniform float uKindA, uKindB;
+uniform vec4 uParA, uParB;      // x: power / scale / k, y: julia amount, z: object scale, w: twist
+uniform vec3 uJcA, uJcB;        // julia constant
+uniform vec3 uCamPos, uCamTgt;
+uniform vec3 uCol1, uCol2, uBg; // lit surface, cavities / edges, background
+uniform vec3 uCol3;             // a third colour that runs through the structure (orbit trap)
+float gTrap;
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+
+float deBulb(vec3 p, vec4 par, vec3 jc){
+  float n = par.x + uBass * 0.5;
+  vec3 z = p; float dr = 1.0, r = 0.0, trap = 1e9;
+  for (int i = 0; i < 7; i++) {
+    r = length(z);
+    if (r > 2.0) break;
+    float th = acos(clamp(z.z / r, -1.0, 1.0)) * n, ph = atan(z.y, z.x) * n;
+    dr = pow(r, n - 1.0) * n * dr + 1.0;
+    z = pow(r, n) * vec3(sin(th) * cos(ph), sin(th) * sin(ph), cos(th)) + mix(p, jc, par.y);
+    trap = min(trap, r);
+  }
+  gTrap = trap;
+  return 0.5 * log(max(r, 1e-6)) * r / dr;
+}
+float deBox(vec3 p, vec4 par){
+  float s = par.x;
+  vec3 z = p; float dr = 1.0, trap = 1e9;
+  for (int i = 0; i < 10; i++) {
+    z = clamp(z, -1.0, 1.0) * 2.0 - z;
+    float r2 = dot(z, z); trap = min(trap, r2);
+    if (r2 < 0.25) { z *= 4.0; dr *= 4.0; } else if (r2 < 1.0) { z /= r2; dr /= r2; }
+    z.xy *= rot(par.w);
+    z = z * s + p; dr = dr * abs(s) + 1.0;
+  }
+  gTrap = sqrt(trap);
+  return length(z) / abs(dr);
+}
+float deMenger(vec3 p, vec4 par){
+  vec3 q = abs(p) - 1.0;
+  float d = length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
+  float s = 1.0, trap = 1e9;
+  for (int m = 0; m < 4; m++) {
+    p.xz *= rot(par.w * 0.15);
+    vec3 a = mod(p * s, 2.0) - 1.0;
+    s *= 3.0;
+    vec3 r = abs(1.0 - 3.0 * abs(a));
+    float da = max(r.x, r.y), db = max(r.y, r.z), dc = max(r.z, r.x);
+    float c = (min(da, min(db, dc)) - 1.0) / s;
+    trap = min(trap, length(a));
+    d = max(d, c);
+  }
+  gTrap = trap * 0.7;
+  return d;
+}
+float deTetra(vec3 z, vec4 par){
+  float trap = 1e9;
+  for (int i = 0; i < 10; i++) {
+    if (z.x + z.y < 0.0) z.xy = -z.yx;
+    if (z.x + z.z < 0.0) z.xz = -z.zx;
+    if (z.y + z.z < 0.0) z.zy = -z.yz;
+    z.xy *= rot(par.w * 0.2);
+    z = z * 2.0 - vec3(1.0);
+    trap = min(trap, length(z));
+  }
+  gTrap = clamp(trap * 0.3, 0.0, 1.0);
+  return (length(z) - 1.5) * pow(2.0, -10.0);
+}
+float deApollo(vec3 p, vec4 par){
+  vec3 q = p; float s = 1.0, trap = 1e9;
+  for (int i = 0; i < 8; i++) {
+    q = -1.0 + 2.0 * fract(0.5 * q + 0.5);
+    float r2 = dot(q, q); trap = min(trap, r2);
+    float k = par.x / r2; q *= k; s *= k;
+  }
+  gTrap = sqrt(trap);
+  return 0.25 * abs(q.y) / s;
+}
+float deKind(vec3 p, int kind, vec4 par, vec3 jc){
+  float S = par.z;                 // every fractal is scaled to about the same size
+  vec3 q = p * S;
+  float d;
+  if (kind == 0) d = deBulb(q, par, jc);
+  else if (kind == 1) d = deBox(q, par);
+  else if (kind == 2) d = deMenger(q, par);
+  else if (kind == 3) d = deTetra(q, par);
+  else d = max(deApollo(q, par), length(q) - 1.15 * S);   // a ball of porous stone
+  return d / S;
+}
+float map(vec3 p){
+  if (uMix >= 1.0) return deKind(p, int(uKindB + 0.5), uParB, uJcB);
+  float a = deKind(p, int(uKindA + 0.5), uParA, uJcA);
+  if (uMix <= 0.0) return a;
+  float ta = gTrap;
+  float b = deKind(p, int(uKindB + 0.5), uParB, uJcB);
+  gTrap = mix(ta, gTrap, uMix);
+  return mix(a, b, uMix);
+}
+vec3 normalAt(vec3 p, float e){
+  vec2 k = vec2(1.0, -1.0);
+  return normalize(k.xyy * map(p + k.xyy * e) + k.yyx * map(p + k.yyx * e) + k.yxy * map(p + k.yxy * e) + k.xxx * map(p + k.xxx * e));
+}
+float aoAt(vec3 p, vec3 n){
+  float occ = 0.0, w = 1.0;
+  for (int i = 1; i <= 5; i++) {
+    float h = 0.012 * float(i) * float(i);
+    occ += (h - map(p + n * h)) * w; w *= 0.6;
+  }
+  return clamp(1.0 - occ * 9.0, 0.0, 1.0);
+}
+float shadowAt(vec3 p, vec3 l){
+  float res = 1.0, t = 0.01;
+  for (int i = 0; i < 18; i++) {
+    float h = map(p + l * t);
+    res = min(res, 10.0 * h / t);
+    t += clamp(h, 0.01, 0.12);
+    if (res < 0.02 || t > 1.2) break;
+  }
+  return clamp(res, 0.0, 1.0);
+}
+void main(){
+  vec2 uv = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
+  vec3 ro = uCamPos;
+  vec3 cf = normalize(uCamTgt - ro), cr = normalize(cross(cf, vec3(0.0, 1.0, 0.0))), cu = cross(cr, cf);
+  vec3 rd = normalize(uv.x * cr + uv.y * cu + 1.5 * cf);
+  float t = 0.0, steps = 0.0; bool hit = false;
+  float pix = 1.6 / uRes.y;
+  for (int i = 0; i < 120; i++) {
+    float d = map(ro + rd * t);
+    if (d < pix * t * 0.8) { hit = true; break; }
+    t += d * 0.9; steps += 1.0;
+    if (t > 6.0) break;
+  }
+  vec3 bg = uBg * (0.8 + 0.4 * vUv.y);
+  vec3 col = bg;
+  if (hit) {
+    vec3 p = ro + rd * t;
+    float trap = clamp(gTrap, 0.0, 1.0);
+    vec3 n = normalAt(p, max(pix * t, 1e-4));
+    vec3 l = normalize(vec3(0.5, 0.8, 0.3) + cf * -0.3);
+    float dif = clamp(dot(n, l), 0.0, 1.0);
+    float sha = shadowAt(p + n * pix * t * 2.0, l);
+    float ao = aoAt(p, n);
+    float spec = pow(clamp(dot(reflect(rd, n), l), 0.0, 1.0), 24.0);
+    float rim = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 3.0);
+    // the surface: light colour on the lit tops, the second colour in the folds and edges
+    vec3 base = mix(uCol2, uCol1, smoothstep(0.15, 0.85, trap * 0.6 + ao * 0.5));
+    // the third colour follows the fractal's own layers, drifting slowly with time and the mids
+    float band = 0.5 + 0.5 * sin(trap * 9.0 + length(p) * 6.0 - uTime * 0.3);
+    base = mix(base, uCol3 * (0.4 + 0.6 * ao), band * 0.65);
+    col = base * (0.5 + 1.0 * dif * (0.4 + 0.6 * sha) * (1.0 + uKick * 0.6)) * (0.65 + 0.35 * ao);
+    col += uCol1 * spec * 0.35 * sha;
+    col += uCol2 * rim * (0.5 + uTreb * 0.3) * ao;
+    col = mix(col, bg, 1.0 - exp(-0.35 * t * t));          // haze into the distance
+  }
+  // a glow that builds up along rays brushing the surface, swelling on the beat
+  col += uCol2 * pow(steps / 120.0, 2.0) * (0.6 + uKick * 1.2);
+  col = pow(col, vec3(0.9));
+  vec2 q = vUv - 0.5;
+  col *= 1.0 - dot(q, q) * 0.5;
+  o = vec4(col, 1.0);
+}`;
+
 const warpProg = program(WARP);
 const opProg = program(OPART);
+const fracProg = program(FRAC);
 const showProg = program(SHOW);
 
 const vbo = gl.createBuffer();
@@ -1212,7 +1384,7 @@ function trackVoice(now, binHz) {
     if (now - voice.since > (on ? 600 : 1500)) {
       voice.active = on; voice.since = 0;
       $("vocal").hidden = !on;
-      if (auto && style !== "op" && now - voice.changed > 6000) {
+      if (auto && style !== "op" && style !== "frac" && now - voice.changed > 6000) {
         voice.changed = now;
         nextPreset(now, { quiet: true, dur: 2.5 });
       }
@@ -1363,7 +1535,7 @@ function trackMood(now, b, m, t) {
   if (moodCandidate !== mood && now - moodSince > 4000) {
     mood = moodCandidate;
     $("mood").textContent = mood;
-    if (style === "op") opMusicChange(now);
+    if (style === "op" || style === "frac") opMusicChange(now);
     else if (auto && life > 0.1) nextPreset(now, { quiet: true, dur: mood === "chill" ? 5 : 2.5 });
   }
 }
@@ -1414,6 +1586,7 @@ function moodPreset(prev) {
     hue: rnd(...M.hue) * (Math.random() < 0.3 ? -1 : 1),
     glow: rnd(0.3, 0.75), drift: pick([0, 1, 2]),
     opScene: opSc,
+    fracScene: nextFracScene(prev?.fracScene),
     opWipe: Math.random() < 0.85 ? pick([12, 13]) : pick([10, 11, 4, 7, 9]),   // 0-4 centre shapes, 5-6 the scenes' own figures, 7-8 circles/diamonds everywhere, 9 spiral arms
     opFrac: emit ? pick([0, 0, 0, 1]) : pick([0, 0, 1, 1, 2, 3]),
     opRGB: (mood === "intense" ? rnd(0.5, 1) : mood === "groove" ? rnd(0, 0.6) : 0) * (emit ? 0.4 : 1),
@@ -1421,6 +1594,36 @@ function moodPreset(prev) {
   };
 }
 const opScene = p => p.opScene ?? (p.warp % OP_NAMES.length);
+/* Fractal scenes. kind: 0 Mandelbulb, 1 Mandelbox, 2 Menger sponge, 3 Sierpinski tetrahedron,
+   4 Apollonian stone. par: [power / scale / k, julia amount, object scale, twist].
+   col1: lit surface, col2: folds and glow, bg: background. R: camera distance from the centre,
+   tilt: 0 looks straight at the centre, higher skims along the surface. The first four follow
+   the reference clips (green dive, porous moon rock, stepped stone ridge, ivory on violet). */
+const FRAC_SCENES = [
+  { name: "Green Dive",    kind: 0, par: [8, 0, 1, 0],      jc: [0, 0, 0],          col1: [0.45, 1.0, 0.15], col2: [0.05, 0.25, 0.02], col3: [0.45, 1.0, 0.15], bg: [0.02, 0.06, 0.01], alt: 0.07, tilt: 0.75 },
+  { name: "Moon Rock",     kind: 4, par: [1.2, 0, 1.6, 0],  jc: [0, 0, 0],          col1: [0.85, 0.8, 0.82], col2: [0.22, 0.18, 0.32], col3: [0.85, 0.8, 0.82], bg: [0.14, 0.12, 0.24], alt: 0.09, tilt: 0.75 },
+  { name: "Stone Ridge",   kind: 1, par: [2.0, 0, 5.0, 0],  jc: [0, 0, 0],          col1: [0.86, 0.8, 0.82], col2: [0.2, 0.16, 0.34], col3: [0.86, 0.8, 0.82], bg: [0.08, 0.06, 0.2],  alt: 0.25, tilt: 0.75 },
+  { name: "Ivory Violet",  kind: 0, par: [8, 0, 1, 0],      jc: [0, 0, 0],          col1: [1.0, 0.94, 0.88], col2: [0.42, 0.25, 0.85], col3: [1.0, 0.94, 0.88], bg: [0.2, 0.14, 0.4],  alt: 0.07, tilt: 0.75 },
+  { name: "Colour Drift",  kind: 1, par: [-1.5, 0, 2.6, 0], jc: [0, 0, 0],          col1: [1.0, 0.55, 0.95], col2: [0.35, 0.05, 0.3], col3: [1.0, 0.55, 0.95], bg: [0.2, 0.03, 0.18], alt: 0.25, tilt: 0.75, drift: 1 },
+  { name: "Amber Bulb",    kind: 0, par: [6, 0, 1, 0],      jc: [0, 0, 0],          col1: [1.0, 0.72, 0.25], col2: [0.35, 0.08, 0.02], col3: [0.95, 0.2, 0.45], bg: [0.06, 0.02, 0.0], alt: 0.07, tilt: 0.7 },
+  { name: "Julia Coral",   kind: 0, par: [8, 1, 1, 0],      jc: [0.35, 0.45, -0.3], col1: [1.0, 0.55, 0.55], col2: [0.4, 0.05, 0.25], col3: [0.2, 0.85, 0.9], bg: [0.08, 0.0, 0.05], alt: 0.07, tilt: 0.75 },
+  { name: "Ice Box",       kind: 1, par: [-1.6, 0, 3.0, 0], jc: [0, 0, 0],          col1: [0.75, 0.95, 1.0], col2: [0.05, 0.25, 0.45], col3: [0.85, 0.4, 1.0], bg: [0.01, 0.05, 0.1], alt: 0.25, tilt: 0.75 },
+  { name: "Menger Halls",  kind: 2, par: [0, 0, 1.0, 0.6],  jc: [0, 0, 0],          col1: [0.92, 0.95, 1.0], col2: [0.15, 0.2, 0.5],  col3: [1.0, 0.75, 0.2], bg: [0.02, 0.03, 0.1], alt: 0.32, tilt: 0.75 },
+  { name: "Crystal Tetra", kind: 3, par: [0, 0, 1.1, 0.4],  jc: [0, 0, 0],          col1: [0.85, 0.7, 1.0],  col2: [0.3, 0.05, 0.55], col3: [0.2, 1.0, 0.7], bg: [0.05, 0.0, 0.1], alt: 0.18, tilt: 0.6 },
+  { name: "Lava Caves",    kind: 4, par: [1.3, 0, 1.9, 0],  jc: [0, 0, 0],          col1: [1.0, 0.5, 0.15],  col2: [0.5, 0.02, 0.0],  col3: [1.0, 0.9, 0.3], bg: [0.08, 0.01, 0.0], alt: 0.09, tilt: 0.75 },
+  { name: "Deep Teal",     kind: 0, par: [4, 0, 1, 0],      jc: [0, 0, 0],          col1: [0.3, 1.0, 0.85],  col2: [0.0, 0.2, 0.25],  col3: [0.95, 0.35, 0.8], bg: [0.0, 0.04, 0.05], alt: 0.07, tilt: 0.75 },
+  { name: "Toxic Box",     kind: 1, par: [2.5, 0, 6.0, 0.15], jc: [0, 0, 0],        col1: [0.85, 1.0, 0.2],  col2: [0.2, 0.0, 0.3],   col3: [1.0, 0.3, 0.6], bg: [0.03, 0.0, 0.06], alt: 0.25, tilt: 0.75 },
+  { name: "Ghost Sponge",  kind: 2, par: [0, 0, 1.0, 2.0],  jc: [0, 0, 0],          col1: [0.9, 0.85, 1.0],  col2: [0.45, 0.3, 0.6],  col3: [0.35, 0.85, 1.0], bg: [0.12, 0.1, 0.18], alt: 0.32, tilt: 0.75 },
+  { name: "Neon Julia",    kind: 0, par: [5, 1, 1, 0],      jc: [-0.4, 0.5, 0.35],  col1: [1.0, 0.35, 0.95], col2: [0.1, 0.2, 0.9],   col3: [1.0, 0.85, 0.2], bg: [0.03, 0.0, 0.08], alt: 0.07, tilt: 0.75 },
+];
+let fracDeck = [];
+function nextFracScene(not) {
+  if (!fracDeck.length) fracDeck = FRAC_SCENES.map((_, i) => i).sort(() => Math.random() - 0.5);
+  let i = fracDeck.pop();
+  if (i === not && fracDeck.length) { const j = fracDeck.pop(); fracDeck.unshift(i); i = j; }
+  return i;
+}
+const fracScene = p => p.fracScene ?? (p.warp % FRAC_SCENES.length);
 // All op art scenes are dealt like a shuffled deck: each one comes up once before any repeats,
 // and never twice in a row.
 let opDeck = [];
@@ -1433,6 +1636,7 @@ function nextOpScene(not) {
 }
 function presetName(p) {
   if (style === "milk") return milkName ? "Milkdrop · " + milkName : "Milkdrop";
+  if (style === "frac") return "Fractal · " + FRAC_SCENES[fracScene(p)].name;
   if (style === "op") return ["Op Art", OP_NAMES[opScene(p)], p.opFrac ? "Fractal " + p.opFrac : "", p.opRGB > 0.3 ? "RGB" : ""].filter(Boolean).join(" · ");
   return [PIXEL_NAMES[p.pix || 0], COLOR_NAMES[p.color], SYM_NAMES[p.sym], WARP_NAMES[p.warp], WAVE_NAMES[p.waveStyle]].filter(Boolean).join(" · ");
 }
@@ -1453,12 +1657,13 @@ function morphMix(now) {
   return (morph.mix = smooth(x));
 }
 
-const OP_BLEND = 30, OP_HOLD = 90;   // op art: seconds old and new share the screen, then seconds alone
+const OP_BLEND = 30, OP_HOLD = 90;
+const FRAC_BLEND = 15;   // fractals melt into each other over 15 s   // op art: seconds old and new share the screen, then seconds alone
 const opDue = now => now - presetStart >= (OP_BLEND + OP_HOLD) * 1000;
 // When the music changes (it comes back after a pause, a drop hits, it breaks down, or the
 // mood flips), op art moves on early, once the scene has had at least 20 s on its own.
 function opMusicChange(now) {
-  if (style !== "op" || !auto || morph.mix < 1) return;
+  if ((style !== "op" && style !== "frac") || !auto || morph.mix < 1) return;
   if (now - presetStart < (OP_BLEND + 20) * 1000) return;
   nextPreset(now, { quiet: true, auto: true });
 }
@@ -1476,6 +1681,7 @@ function setPreset(p, now, { quiet = false, dur = 0.8, auto: autoSwitch = false 
   // op art: the new scene grows out of the tunnel; automatic changes blend for a whole minute,
   // a click or key blends just as slowly
   if (style === "op") dur = OP_BLEND;
+  if (style === "frac") dur = FRAC_BLEND;
   morph.to = p; morph.start = now; morph.dur = dur; morph.mix = 0;
   preset = p; presetStart = now; live.drift = p.drift;
   beatsSincePreset = 0;
@@ -1494,12 +1700,12 @@ function nextPreset(now, opts) {
 function prevPreset(now) { if (histPos > 0) { histPos--; setPreset(history[histPos], now); } }
 history.push(preset); histPos = 0;
 
-// Visual style: "psy" (psychedelic feedback), "op" (black-and-white op art) or
+// Visual style: "psy" (psychedelic feedback), "op" (black-and-white op art), "frac" (3D fractals) or
 // "milk" (real Milkdrop presets through Butterchurn).
 // A link can pick the style: visualizer/#psychedelic, #op or #milkdrop.
-const STYLES = ["psy", "op", "milk"];
-const STYLE_LABEL = { psy: "Psychedelic", op: "Op Art", milk: "Milkdrop" };
-const STYLE_HASH = { psy: "psychedelic", op: "op", milk: "milkdrop" };
+const STYLES = ["psy", "op", "milk", "frac"];
+const STYLE_LABEL = { psy: "Psychedelic", op: "Op Art", milk: "Milkdrop", frac: "Fractal" };
+const STYLE_HASH = { psy: "psychedelic", op: "op", milk: "milkdrop", frac: "fractal" };
 let style = "psy";
 try { const v = localStorage.getItem("pd.style"); if (STYLES.includes(v)) style = v; } catch (_) {}
 for (const st of STYLES) if (location.hash === "#" + STYLE_HASH[st]) style = st;
@@ -1522,7 +1728,7 @@ function onBeat(now) {
   beatTimes.push(now);
   beatsSincePreset++;
   const every = calm ? 16 : 8;   // a new scene every 8 beats
-  if (style === "op") {
+  if (style === "op" || style === "frac") {
     // Op art takes its time: a minute where old and new share the screen, then three minutes alone.
     if (auto && opDue(now)) nextPreset(now, { quiet: true, auto: true });
   } else if (auto && morph.mix >= 1 && beatsSincePreset >= every) {
@@ -1532,7 +1738,7 @@ function onBeat(now) {
 /* With no clear beat (quiet or ambient music), keep drifting on a timer. */
 function autoTick(now) {
   if (!auto || morph.mix < 1 || life < 0.1) return;   // silence: no scene changes either
-  if (style === "op") { if (opDue(now)) nextPreset(now, { quiet: true, auto: true }); return; }
+  if (style === "op" || style === "frac") { if (opDue(now)) nextPreset(now, { quiet: true, auto: true }); return; }
   const noBeat = now - lastBeatAt > 3000;
   const hush = bands.loud < 0.03;   // (almost) silent: let a scene linger
   if (noBeat && now - presetStart > (calm || hush ? 16000 : 9000)) nextPreset(now, { quiet: true, dur: calm || hush ? 5 : 3 });
@@ -2072,6 +2278,138 @@ function drawMilk(elapsed) {
   const dim = 1 - voice.amt * 0.55;
   milkCanvas.style.filter = dim < 0.99 ? `brightness(${dim.toFixed(2)})` : "";
 }
+/* Fractal: rendered into a smaller buffer (raymarching is heavy) and scaled up. The buffer
+   size adapts to how fast frames come: slow frames shrink it, fast frames grow it back. */
+let fracFB = null, fracTex = null, fracW = 0, fracH = 0, fracScale = 0.5, fracSlow = 0;
+let fracTime = 0, fracKick = 0, fracBass = 0;
+// turn a colour round the colour wheel by a (in turns), keeping its brightness
+function hueTurn(c, a) {
+  const k = [0.57735, 0.57735, 0.57735], ang = a * Math.PI * 2, cs = Math.cos(ang), sn = Math.sin(ang);
+  const dot = c[0] * k[0] + c[1] * k[1] + c[2] * k[2];
+  const cr = [k[1] * c[2] - k[2] * c[1], k[2] * c[0] - k[0] * c[2], k[0] * c[1] - k[1] * c[0]];
+  return c.map((v, i) => Math.max(0, v * cs + cr[i] * sn + k[i] * dot * (1 - cs)));
+}
+function fracBuffer() {
+  const w = Math.max(32, Math.round(innerWidth * fracScale)), h = Math.max(32, Math.round(innerHeight * fracScale));
+  if (fracFB && w === fracW && h === fracH) return;
+  if (fracFB) { gl.deleteTexture(fracTex); gl.deleteFramebuffer(fracFB); }
+  fracTex = makeTex(w, h, gl.CLAMP_TO_EDGE);
+  fracFB = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fracFB);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fracTex, 0);
+  fracW = w; fracH = h;
+}
+// The same distance estimators as the shader, in JS, so the camera can find the surface.
+function jsDE(p, sc) {
+  const [P, J, S, Wt] = sc.par, q = p.map(v => v * S);
+  const len = v => Math.hypot(v[0], v[1], v[2]);
+  let d;
+  if (sc.kind === 0) {
+    const n = P; let z = q.slice(), dr = 1, r = 0;
+    const c = J ? sc.jc : q;
+    for (let i = 0; i < 7; i++) {
+      r = len(z); if (r > 2) break;
+      const th = Math.acos(Math.max(-1, Math.min(1, z[2] / r))) * n, ph = Math.atan2(z[1], z[0]) * n;
+      dr = Math.pow(r, n - 1) * n * dr + 1;
+      const zr = Math.pow(r, n);
+      z = [zr * Math.sin(th) * Math.cos(ph) + c[0], zr * Math.sin(th) * Math.sin(ph) + c[1], zr * Math.cos(th) + c[2]];
+    }
+    d = 0.5 * Math.log(Math.max(r, 1e-6)) * r / dr;
+  } else if (sc.kind === 1) {
+    let z = q.slice(), dr = 1;
+    const ca = Math.cos(Wt), sa = Math.sin(Wt);
+    for (let i = 0; i < 10; i++) {
+      z = z.map(v => Math.max(-1, Math.min(1, v)) * 2 - v);
+      const r2 = z[0] * z[0] + z[1] * z[1] + z[2] * z[2];
+      if (r2 < 0.25) { z = z.map(v => v * 4); dr *= 4; } else if (r2 < 1) { z = z.map(v => v / r2); dr /= r2; }
+      z = [ca * z[0] - sa * z[1], sa * z[0] + ca * z[1], z[2]];
+      z = z.map((v, k) => v * P + q[k]); dr = dr * Math.abs(P) + 1;
+    }
+    d = len(z) / Math.abs(dr);
+  } else if (sc.kind === 4) {
+    let z = q.slice(), sc2 = 1;
+    for (let i = 0; i < 8; i++) {
+      z = z.map(v => -1 + 2 * ((((0.5 * v + 0.5) % 1) + 1) % 1));
+      const r2 = z[0] * z[0] + z[1] * z[1] + z[2] * z[2], k = P / r2;
+      z = z.map(v => v * k); sc2 *= k;
+    }
+    d = Math.max(0.25 * Math.abs(z[1]) / sc2, len(q) - 1.15 * S);
+  } else {
+    d = Math.max(...q.map(Math.abs)) - 1;                        // sponge / tetrahedron: their bounding box is close enough
+  }
+  return d / S;
+}
+// Camera for one scene: it travels slowly round the fractal and, from far outside, looks
+// inward to find the surface below; it flies just above it (a little altitude per scene),
+// looking down and ahead at the tilt angle, so the surface fills the whole view.
+const fracAlt = {};
+function fracCam(sc, ft, seed, key, dt) {
+  const az = ft * 0.03 + seed, el = 0.5 * Math.sin(ft * 0.019 + seed * 1.7);
+  const rad = [Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)];
+  let t = 0, R = 2.2;
+  for (let i = 0; i < 90; i++) {                                // march in from outside
+    const d = jsDE(rad.map(v => v * (R - t)), sc);
+    if (d < 0.002) break;
+    t += d * 0.9; if (R - t < 0.05) break;
+  }
+  const surf = R - t;
+  const want = surf + sc.alt * (1 + 0.3 * Math.sin(ft * 0.07 + seed)) * (1 - fracKick * 0.25);
+  let cur = fracAlt[key] ?? want;
+  cur += (want - cur) * Math.min(1, dt * 1.2);                    // glide, don't jump with every bump
+  cur = Math.max(cur, surf + sc.alt * 0.4);                       // never dip into the surface
+  fracAlt[key] = cur;
+  const pos = rad.map(v => v * cur);
+  const tan = [-Math.sin(az), 0, Math.cos(az)];                   // the direction of travel
+  const tl = sc.tilt + 0.12 * Math.sin(ft * 0.04 + seed);
+  const dir = rad.map((v, i) => -v * Math.cos(tl) + tan[i] * Math.sin(tl));
+  return { pos, tgt: pos.map((v, i) => v + dir[i]) };
+}
+function drawFrac(dt, mixNow) {
+  // adapt the resolution: frames slower than ~45 fps shrink it, fast ones let it grow
+  fracSlow += ((dt > 1 / 45 ? 1 : dt < 1 / 70 ? -1 : 0) - fracSlow) * 0.05;
+  if (fracSlow > 0.6 && fracScale > 0.22) { fracScale *= 0.9; fracSlow = 0; }
+  else if (fracSlow < -0.6 && fracScale < 0.75) { fracScale *= 1.06; fracSlow = 0; }
+  if (life < 0.01 && morph.mix >= 1 && fracFB) return;              // silence: the picture holds still
+  fracBuffer();
+  const now = performance.now();
+  const hasBeat = now - lastBeatAt < 3000;
+  const tempo = hasBeat ? 1 / Math.max(0.3, beatGap) : 1.2;
+  fracKick = Math.max(fracKick * Math.pow(0.03, dt), bands.beat);
+  fracBass += (Math.max(0, bands.bassRel - 0.9) - fracBass) * Math.min(1, dt * 3);
+  fracTime += dt * life * (0.5 + tempo * 0.35) * (1 + fracKick * 0.8) * (calm ? 0.4 : 1);
+  const A = FRAC_SCENES[fracScene(morph.from)], B = FRAC_SCENES[fracScene(morph.to)];
+  const m = mixNow;
+  const ia = fracScene(morph.from), ib = fracScene(morph.to);
+  const ca = fracCam(A, fracTime, ia * 2.1, ia, dt), cb = ia === ib ? ca : fracCam(B, fracTime, ib * 2.1, ib, dt);
+  const lerp3 = (x, y) => x.map((v, i) => v + (y[i] - v) * m);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fracFB);
+  gl.viewport(0, 0, fracW, fracH);
+  gl.useProgram(fracProg.p);
+  const U = fracProg.u;
+  gl.uniform2f(U.uRes, fracW, fracH);
+  gl.uniform1f(U.uTime, fracTime);
+  gl.uniform1f(U.uMix, m >= 1 ? 1 : m);
+  gl.uniform1f(U.uKick, fracKick * (calm ? 0.4 : 1));
+  gl.uniform1f(U.uBass, fracBass * (calm ? 0.3 : 1));
+  gl.uniform1f(U.uTreb, Math.max(0, bands.trebRel - 1));
+  gl.uniform1f(U.uKindA, A.kind); gl.uniform1f(U.uKindB, B.kind);
+  gl.uniform4f(U.uParA, ...A.par); gl.uniform4f(U.uParB, ...B.par);
+  gl.uniform3f(U.uJcA, ...A.jc); gl.uniform3f(U.uJcB, ...B.jc);
+  gl.uniform3f(U.uCamPos, ...lerp3(ca.pos, cb.pos));
+  gl.uniform3f(U.uCamTgt, ...lerp3(ca.tgt, cb.tgt));
+  // scenes with "drift" slowly turn their whole palette round the colour wheel
+  const hue = (c, sc) => sc.drift ? hueTurn(c, fracTime * 0.02 * sc.drift) : c;
+  gl.uniform3f(U.uCol1, ...lerp3(hue(A.col1, A), hue(B.col1, B)));
+  gl.uniform3f(U.uCol2, ...lerp3(hue(A.col2, A), hue(B.col2, B)));
+  gl.uniform3f(U.uBg, ...lerp3(hue(A.bg, A), hue(B.bg, B)));
+  gl.uniform3f(U.uCol3, ...lerp3(hue(A.col3, A), hue(B.col3, B)));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  // scale the small picture up to the screen, smoothly
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fracFB);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+  gl.blitFramebuffer(0, 0, fracW, fracH, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
 function showStyle() {
   milkCanvas.hidden = style !== "milk";
   canvas.hidden = style === "milk";
@@ -2219,6 +2557,13 @@ function frame(now) {
     requestAnimationFrame(frame);
     return;
   }
+  if (style === "frac") {
+    drawFrac(dt, mixNow);
+    drawVoice(t, dt);
+    updateMeters();
+    requestAnimationFrame(frame);
+    return;
+  }
   if (style === "op") {
     drawOpArt(t, c, mixNow, dt);
     drawVoice(t, dt);
@@ -2354,7 +2699,7 @@ function setStyle(next) {
   nextPreset(performance.now(), { quiet: true, dur: style === "milk" ? 2 : 0.8 });
   toast(STYLE_LABEL[style]);
 }
-// The O key cycles Psychedelic -> Op Art -> Milkdrop -> Psychedelic.
+// The O key cycles Psychedelic -> Op Art -> Milkdrop -> Fractal -> Psychedelic.
 function toggleStyle() { setStyle(STYLES[(STYLES.indexOf(style) + 1) % STYLES.length]); }
 for (const b of document.querySelectorAll(".styles button")) b.onclick = () => setStyle(b.dataset.style);
 

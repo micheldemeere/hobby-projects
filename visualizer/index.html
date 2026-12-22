@@ -866,178 +866,185 @@ void main(){
 }`;
 
 
-// The Fractal style: real 3D fractals, raymarched. The camera glides low over the surface of a
-// Mandelbulb, Mandelbox, Menger sponge, Sierpinski tetrahedron or a porous Apollonian stone,
-// lit like rock or neon. Two scenes melt into each other by blending their distance fields.
+// The Fractal style: an endless dive into 3D fractals made of folds (Mandelbox, Menger and
+// Sierpinski hybrids), raymarched. The camera falls towards a point that the fractal's own rule
+// maps onto itself. Round such a point the pattern repeats exactly, a fixed factor smaller and
+// turned a little, so after one factor the camera can start over and nobody can tell: the zoom
+// never ends and never arrives. One hard lamp on the stone, one saturated colour in its shadows.
 const FRAC = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
-uniform vec2 uRes;
-uniform float uTime, uMix, uKick, uBass, uTreb;
-uniform float uKindA, uKindB;
-uniform vec4 uParA, uParB;      // x: power / scale / k, y: julia amount, z: object scale, w: twist
-uniform vec3 uJcA, uJcB;        // julia constant
-uniform vec3 uCamPos, uCamTgt;
-uniform vec3 uCol1, uCol2, uBg; // lit surface, cavities / edges, background
-uniform vec3 uCol3;             // a third colour that runs through the structure (orbit trap)
-float gTrap;
-mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
-
-float deBulb(vec3 p, vec4 par, vec3 jc){
-  float n = par.x + uBass * 0.5;
-  vec3 z = p; float dr = 1.0, r = 0.0, trap = 1e9;
-  for (int i = 0; i < 7; i++) {
-    r = length(z);
-    if (r > 2.0) break;
-    float th = acos(clamp(z.z / r, -1.0, 1.0)) * n, ph = atan(z.y, z.x) * n;
-    dr = pow(r, n - 1.0) * n * dr + 1.0;
-    z = pow(r, n) * vec3(sin(th) * cos(ph), sin(th) * sin(ph), cos(th)) + mix(p, jc, par.y);
-    trap = min(trap, r);
+uniform vec2 uRes, uJit;
+uniform float uKick, uTreb;
+uniform vec4 uFold;     // box fold size (0 = off), inner radius², outer radius² (0 = off), scale
+uniform vec4 uExtra;    // second fold (0 none, 1 Menger, 2 Sierpinski), size of the end shape, colour spread, haze
+uniform mat3 uRot;
+uniform vec3 uC, uFix; // offset, and the point the zoom falls into
+uniform mat3 uCam;      // right, up, forward
+uniform vec3 uPos;      // camera, relative to that point
+uniform vec3 uLight, uKey, uAmb, uBg, uTint;
+uniform float uDist;
+float gEps, gTrap;
+float map(vec3 q){
+  vec3 z = uFix + q; float dr = 1.0, trap = 1e9;
+  float lim = 1.6 / gEps;
+  for (int i = 0; i < 18; i++) {
+    if (uFold.x > 0.0) z = clamp(z, -uFold.x, uFold.x) * 2.0 - z;
+    if (uFold.z > 0.0) {
+      float r2 = dot(z, z);
+      float k = uFold.z / clamp(r2, uFold.y, uFold.z);
+      z *= k; dr *= k;
+    }
+    z = uRot * z * uFold.w + uC; dr *= abs(uFold.w);
+    if (uExtra.x > 1.5) {
+      if (z.x + z.y < 0.0) z.xy = -z.yx;
+      if (z.x + z.z < 0.0) z.xz = -z.zx;
+      if (z.y + z.z < 0.0) z.yz = -z.zy;
+      z = z * 2.0 - 1.0; dr *= 2.0;
+    } else if (uExtra.x > 0.5) {
+      z = abs(z);
+      if (z.x < z.y) z.xy = z.yx;
+      if (z.x < z.z) z.xz = z.zx;
+      if (z.y < z.z) z.yz = z.zy;
+      z = z * 3.0 - 2.0; if (z.z < -1.0) z.z += 2.0; dr *= 3.0;
+    }
+    float r = dot(z, z);
+    if (dr * uDist > 6.0) trap = min(trap, abs(z.x) + abs(z.y) * 0.5);
+    if (r > 400.0 || dr > lim) break;
   }
   gTrap = trap;
-  return 0.5 * log(max(r, 1e-6)) * r / dr;
-}
-float deBox(vec3 p, vec4 par){
-  float s = par.x;
-  vec3 z = p; float dr = 1.0, trap = 1e9;
-  for (int i = 0; i < 10; i++) {
-    z = clamp(z, -1.0, 1.0) * 2.0 - z;
-    float r2 = dot(z, z); trap = min(trap, r2);
-    if (r2 < 0.25) { z *= 4.0; dr *= 4.0; } else if (r2 < 1.0) { z /= r2; dr /= r2; }
-    z.xy *= rot(par.w);
-    z = z * s + p; dr = dr * abs(s) + 1.0;
-  }
-  gTrap = sqrt(trap);
-  return length(z) / abs(dr);
-}
-float deMenger(vec3 p, vec4 par){
-  vec3 q = abs(p) - 1.0;
-  float d = length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
-  float s = 1.0, trap = 1e9;
-  for (int m = 0; m < 4; m++) {
-    p.xz *= rot(par.w * 0.15);
-    vec3 a = mod(p * s, 2.0) - 1.0;
-    s *= 3.0;
-    vec3 r = abs(1.0 - 3.0 * abs(a));
-    float da = max(r.x, r.y), db = max(r.y, r.z), dc = max(r.z, r.x);
-    float c = (min(da, min(db, dc)) - 1.0) / s;
-    trap = min(trap, length(a));
-    d = max(d, c);
-  }
-  gTrap = trap * 0.7;
-  return d;
-}
-float deTetra(vec3 z, vec4 par){
-  float trap = 1e9;
-  for (int i = 0; i < 10; i++) {
-    if (z.x + z.y < 0.0) z.xy = -z.yx;
-    if (z.x + z.z < 0.0) z.xz = -z.zx;
-    if (z.y + z.z < 0.0) z.zy = -z.yz;
-    z.xy *= rot(par.w * 0.2);
-    z = z * 2.0 - vec3(1.0);
-    trap = min(trap, length(z));
-  }
-  gTrap = clamp(trap * 0.3, 0.0, 1.0);
-  return (length(z) - 1.5) * pow(2.0, -10.0);
-}
-float deApollo(vec3 p, vec4 par){
-  vec3 q = p; float s = 1.0, trap = 1e9;
-  for (int i = 0; i < 8; i++) {
-    q = -1.0 + 2.0 * fract(0.5 * q + 0.5);
-    float r2 = dot(q, q); trap = min(trap, r2);
-    float k = par.x / r2; q *= k; s *= k;
-  }
-  gTrap = sqrt(trap);
-  return 0.25 * abs(q.y) / s;
-}
-float deKind(vec3 p, int kind, vec4 par, vec3 jc){
-  float S = par.z;                 // every fractal is scaled to about the same size
-  vec3 q = p * S;
-  float d;
-  if (kind == 0) d = deBulb(q, par, jc);
-  else if (kind == 1) d = deBox(q, par);
-  else if (kind == 2) d = deMenger(q, par);
-  else if (kind == 3) d = deTetra(q, par);
-  else d = max(deApollo(q, par), length(q) - 1.15 * S);   // a ball of porous stone
-  return d / S;
-}
-float map(vec3 p){
-  if (uMix >= 1.0) return deKind(p, int(uKindB + 0.5), uParB, uJcB);
-  float a = deKind(p, int(uKindA + 0.5), uParA, uJcA);
-  if (uMix <= 0.0) return a;
-  float ta = gTrap;
-  float b = deKind(p, int(uKindB + 0.5), uParB, uJcB);
-  gTrap = mix(ta, gTrap, uMix);
-  return mix(a, b, uMix);
-}
-vec3 normalAt(vec3 p, float e){
-  vec2 k = vec2(1.0, -1.0);
-  return normalize(k.xyy * map(p + k.xyy * e) + k.yyx * map(p + k.yyx * e) + k.yxy * map(p + k.yxy * e) + k.xxx * map(p + k.xxx * e));
-}
-float aoAt(vec3 p, vec3 n){
-  float occ = 0.0, w = 1.0;
-  for (int i = 1; i <= 5; i++) {
-    float h = 0.012 * float(i) * float(i);
-    occ += (h - map(p + n * h)) * w; w *= 0.6;
-  }
-  return clamp(1.0 - occ * 9.0, 0.0, 1.0);
-}
-float shadowAt(vec3 p, vec3 l){
-  float res = 1.0, t = 0.01;
-  for (int i = 0; i < 18; i++) {
-    float h = map(p + l * t);
-    res = min(res, 10.0 * h / t);
-    t += clamp(h, 0.01, 0.12);
-    if (res < 0.02 || t > 1.2) break;
-  }
-  return clamp(res, 0.0, 1.0);
+  return (length(z) - uExtra.y) / dr;
 }
 void main(){
-  vec2 uv = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
-  vec3 ro = uCamPos;
-  vec3 cf = normalize(uCamTgt - ro), cr = normalize(cross(cf, vec3(0.0, 1.0, 0.0))), cu = cross(cr, cf);
-  vec3 rd = normalize(uv.x * cr + uv.y * cu + 1.5 * cf);
-  float t = 0.0, steps = 0.0; bool hit = false;
-  float pix = 1.6 / uRes.y;
-  for (int i = 0; i < 120; i++) {
-    float d = map(ro + rd * t);
-    if (d < pix * t * 0.8) { hit = true; break; }
-    t += d * 0.9; steps += 1.0;
-    if (t > 6.0) break;
+  vec2 uv = ((vUv - 0.5) * uRes + uJit) / min(uRes.x, uRes.y);
+  vec3 rd = normalize(uCam * vec3(uv, 1.25));
+  float D = uDist, pix = 0.8 / min(uRes.x, uRes.y);
+  // march to the surface; the finest detail kept is about one pixel at that distance
+  float t = 0.0, steps = 0.0, d = 0.0; bool hit = false;
+  for (int i = 0; i < 160; i++) {
+    gEps = max(pix * t, pix * D * 0.05);
+    d = map(uPos + rd * t);
+    if (d < gEps) { hit = true; break; }
+    t += d * 0.85; steps += 1.0;
+    if (t > D * 14.0) break;
   }
-  vec3 bg = uBg * (0.8 + 0.4 * vUv.y);
-  vec3 col = bg;
+  vec3 col = uBg;
   if (hit) {
-    vec3 p = ro + rd * t;
-    float trap = clamp(gTrap, 0.0, 1.0);
-    vec3 n = normalAt(p, max(pix * t, 1e-4));
-    vec3 l = normalize(vec3(0.5, 0.8, 0.3) + cf * -0.3);
-    float dif = clamp(dot(n, l), 0.0, 1.0);
-    float sha = shadowAt(p + n * pix * t * 2.0, l);
-    float ao = aoAt(p, n);
-    float spec = pow(clamp(dot(reflect(rd, n), l), 0.0, 1.0), 24.0);
-    float rim = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 3.0);
-    // the surface: light colour on the lit tops, the second colour in the folds and edges
-    vec3 base = mix(uCol2, uCol1, smoothstep(0.15, 0.85, trap * 0.6 + ao * 0.5));
-    // the third colour follows the fractal's own layers, drifting slowly with time and the mids
-    float band = 0.5 + 0.5 * sin(trap * 9.0 + length(p) * 6.0 - uTime * 0.3);
-    base = mix(base, uCol3 * (0.4 + 0.6 * ao), band * 0.65);
-    col = base * (0.5 + 1.0 * dif * (0.4 + 0.6 * sha) * (1.0 + uKick * 0.6)) * (0.65 + 0.35 * ao);
-    col += uCol1 * spec * 0.35 * sha;
-    col += uCol2 * rim * (0.5 + uTreb * 0.3) * ao;
-    col = mix(col, bg, 1.0 - exp(-0.35 * t * t));          // haze into the distance
+    vec3 p = uPos + rd * t;
+    float trap = gTrap, e = gEps * 1.7;
+    vec2 k = vec2(1.0, -1.0);
+    vec3 n = normalize(k.xyy * map(p + k.xyy * e) + k.yyx * map(p + k.yyx * e) + k.yxy * map(p + k.yxy * e) + k.xxx * map(p + k.xxx * e) + 1e-12);
+    if (dot(n, rd) > 0.0) n = -n;
+    // short-range openness (fine crevices) and long-range (big hollows)
+    float a1 = clamp(map(p + n * e * 5.0) / (e * 5.0), 0.0, 1.0);
+    gEps = e * 6.0;
+    float a2 = clamp(map(p + n * D * 0.06) / (D * 0.06), 0.0, 1.0);
+    float a3 = clamp(map(p + n * D * 0.25) / (D * 0.25), 0.0, 1.0);
+    // the hard key light
+    float sh = 1.0, s = e * 3.0;
+    vec3 q = p + n * e * 2.0;
+    float dif = dot(n, uLight);
+    if (dif > 0.0) for (int i = 0; i < 60; i++) {
+      gEps = max(e, pix * s * 1.5);
+      float h = map(q + uLight * s);
+      sh = min(sh, 28.0 * h / s);
+      if (sh < 0.03) { sh = 0.0; break; }
+      s += max(h, e); if (s > D * 5.0) break;
+    }
+    dif = max(dif, 0.0) * smoothstep(0.0, 1.0, sh);
+    float face = max(dot(n, -rd), 0.0);
+    float ao = (0.25 + 0.75 * a1) * (0.35 + 0.65 * a2) * (0.6 + 0.4 * a3);
+    float v = 0.5 + 0.5 * cos(trap * 2.2);
+    vec3 alb = mix(vec3(1.0), uTint, v * uExtra.z);
+    vec3 key = uKey * alb;
+    col = key * dif * (0.45 + 0.55 * a1) * (2.15 + uKick * 0.9);
+    col += uAmb * ao * (0.25 + 0.75 * face) * (0.75 + 0.35 * uKick);
+    // thin lit edges in the shadow, stronger with the treble
+    col += uAmb * pow(1.0 - face, 3.0) * a1 * (0.6 + uTreb);
+    float haze = 1.0 - exp(-uExtra.w * max(0.0, t / D - 0.9));
+    col = mix(col, uBg, haze);
   }
-  // a glow that builds up along rays brushing the surface, swelling on the beat
-  col += uCol2 * pow(steps / 120.0, 2.0) * (0.6 + uKick * 1.2);
-  col = pow(col, vec3(0.9));
+  col += uAmb * pow(steps / 160.0, 2.0) * (0.35 + uKick * 0.6);
+  col = 1.0 - exp(-col * 1.35);
+  col = mix(col, col * col * (3.0 - 2.0 * col), 0.45);        // deeper shadows, brighter stone
+  col = max(mix(vec3(dot(col, vec3(0.3, 0.55, 0.15))), col, 1.2), 0.0);
+  o = vec4(col, clamp(t / (D * 14.0), 0.0, 1.0));   // alpha: depth, for the frame-to-frame smoothing
+}`;
+
+// Smoothing: every frame looks through slightly shifted pixels, and this pass collects them. It
+// finds where each point of the surface was in the previous frame and adds the new sample to it,
+// so the grain of the fractal settles into fine detail, at full size, from a smaller render.
+const FRACACC = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uCur, uHist;
+uniform vec2 uRes, uJit, uOut;  // size of the render, its pixel shift, size of the result
+uniform mat3 uCam, uCamPrev;
+uniform vec3 uPos, uPosPrev;
+uniform float uDist, uReset;
+vec3 smoothHist(vec2 uv){       // sharp (Catmull-Rom) lookup, so the picture doesn't blur over time
+  vec2 p = uv * uOut, c = floor(p - 0.5) + 0.5, f = p - c;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+  vec2 w12 = w1 + w2, a = (c - 1.0) / uOut, b = (c + w2 / w12) / uOut, d = (c + 2.0) / uOut;
+  vec4 r = vec4(texture(uHist, vec2(b.x, a.y)).rgb, 1.0) * w12.x * w0.y + vec4(texture(uHist, vec2(a.x, b.y)).rgb, 1.0) * w0.x * w12.y
+         + vec4(texture(uHist, b).rgb, 1.0) * w12.x * w12.y + vec4(texture(uHist, vec2(d.x, b.y)).rgb, 1.0) * w3.x * w12.y
+         + vec4(texture(uHist, vec2(b.x, d.y)).rgb, 1.0) * w12.x * w3.y;
+  return max(r.rgb / r.a, 0.0);
+}
+void main(){
+  vec2 x = vUv * uRes - uJit;
+  ivec2 c = ivec2(floor(x)), top = ivec2(uRes) - 1;
+  vec3 m1 = vec3(0.0), m2 = vec3(0.0), now = vec3(0.0); float wn = 0.0, near = 1.0, best = 0.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    ivec2 q = clamp(c + ivec2(i, j), ivec2(0), top);
+    vec4 s = texelFetch(uCur, q, 0);
+    vec2 d = x - vec2(c + ivec2(i, j)) - 0.5;
+    float w = exp(-2.3 * dot(d, d));
+    now += s.rgb * w; wn += w; best = max(best, w);
+    m1 += s.rgb; m2 += s.rgb * s.rgb; near = min(near, s.a);
+  }
+  now /= wn; m1 /= 9.0;
+  vec3 dev = sqrt(max(m2 / 9.0 - m1 * m1, 0.0)) * 1.3 + 0.004;
+  vec2 uv = (vUv - 0.5) * uOut / min(uOut.x, uOut.y);
+  vec3 p = uPos + normalize(uCam * vec3(uv, 1.25)) * near * uDist * 14.0;
+  vec3 v = (p - uPosPrev) * uCamPrev;
+  vec2 was = v.xy / v.z * 1.25 * min(uOut.x, uOut.y) / uOut + 0.5;
+  bool lost = uReset > 0.5 || v.z <= 0.0 || any(lessThan(was, vec2(0.0))) || any(greaterThan(was, vec2(1.0)));
+  vec3 old = lost ? now : clamp(smoothHist(was), m1 - dev, m1 + dev);
+  o = vec4(mix(old, now, lost ? 1.0 : mix(0.04, 0.13, best)), 1.0);
+}`;
+
+// Puts one or two dives on the screen. The next dive appears first in the dark holes of the old
+// one, from the middle outwards, until it has filled the whole picture.
+const FRACSHOW = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uA, uB;
+uniform vec2 uOut;
+uniform float uMix, uKick;
+vec3 crisp(sampler2D s){
+  vec2 e = 1.0 / uOut; vec3 c = texture(s, vUv).rgb;
+  vec3 n = texture(s, vUv + vec2(e.x, 0.0)).rgb + texture(s, vUv - vec2(e.x, 0.0)).rgb + texture(s, vUv + vec2(0.0, e.y)).rgb + texture(s, vUv - vec2(0.0, e.y)).rgb;
+  return clamp(c + (c - n * 0.25) * 0.45, 0.0, 1.0);
+}
+void main(){
   vec2 q = vUv - 0.5;
-  col *= 1.0 - dot(q, q) * 0.5;
+  vec3 col = crisp(uA);
+  if (uMix > 0.0) {
+    float l = 0.0;
+    for (int i = 0; i < 8; i++) { float a = float(i) * 0.785; l += dot(textureLod(uA, vUv + vec2(cos(a), sin(a)) * 0.006, 0.0).rgb, vec3(0.33)); }
+    float key = l / 8.0 * 0.75 + length(q) * 0.45;
+    col = mix(col, crisp(uB), smoothstep(key - 0.14, key + 0.14, uMix * 1.36 - 0.14));
+  }
+  col *= 1.0 + uKick * 0.22 * (1.0 - dot(q, q));
+  col *= 1.0 - dot(q, q) * 0.55;
   o = vec4(col, 1.0);
 }`;
 
 const warpProg = program(WARP);
 const opProg = program(OPART);
-const fracProg = program(FRAC);
+const fracProg = program(FRAC), fracAccProg = program(FRACACC), fracShowProg = program(FRACSHOW);
 const showProg = program(SHOW);
 
 const vbo = gl.createBuffer();
@@ -1594,27 +1601,45 @@ function moodPreset(prev) {
   };
 }
 const opScene = p => p.opScene ?? (p.warp % OP_NAMES.length);
-/* Fractal scenes. kind: 0 Mandelbulb, 1 Mandelbox, 2 Menger sponge, 3 Sierpinski tetrahedron,
-   4 Apollonian stone. par: [power / scale / k, julia amount, object scale, twist].
-   col1: lit surface, col2: folds and glow, bg: background. R: camera distance from the centre,
-   tilt: 0 looks straight at the centre, higher skims along the surface. The first four follow
-   the reference clips (green dive, porous moon rock, stepped stone ridge, ivory on violet). */
+/* Fractal scenes: endless dives. fold: box fold size, inner and outer radius of the sphere fold,
+   scale; extra: second fold (0 none, 1 Menger, 2 Sierpinski), size of the end shape, colour spread,
+   haze; rot and c: the turn and shift in every step. near: a guess of the point the dive falls into
+   (refined at start), view: the side it is seen from, dist: where one turn of the loop begins.
+   key: the lamp, amb: the colour in the shadows, bg: the depth, tint: a second stone colour.
+   These were picked from thousands of random ones: they fill the screen all the way round the loop. */
 const FRAC_SCENES = [
-  { name: "Green Dive",    kind: 0, par: [8, 0, 1, 0],      jc: [0, 0, 0],          col1: [0.45, 1.0, 0.15], col2: [0.05, 0.25, 0.02], col3: [0.45, 1.0, 0.15], bg: [0.02, 0.06, 0.01], alt: 0.07, tilt: 0.75 },
-  { name: "Moon Rock",     kind: 4, par: [1.2, 0, 1.6, 0],  jc: [0, 0, 0],          col1: [0.85, 0.8, 0.82], col2: [0.22, 0.18, 0.32], col3: [0.85, 0.8, 0.82], bg: [0.14, 0.12, 0.24], alt: 0.09, tilt: 0.75 },
-  { name: "Stone Ridge",   kind: 1, par: [2.0, 0, 5.0, 0],  jc: [0, 0, 0],          col1: [0.86, 0.8, 0.82], col2: [0.2, 0.16, 0.34], col3: [0.86, 0.8, 0.82], bg: [0.08, 0.06, 0.2],  alt: 0.25, tilt: 0.75 },
-  { name: "Ivory Violet",  kind: 0, par: [8, 0, 1, 0],      jc: [0, 0, 0],          col1: [1.0, 0.94, 0.88], col2: [0.42, 0.25, 0.85], col3: [1.0, 0.94, 0.88], bg: [0.2, 0.14, 0.4],  alt: 0.07, tilt: 0.75 },
-  { name: "Colour Drift",  kind: 1, par: [-1.5, 0, 2.6, 0], jc: [0, 0, 0],          col1: [1.0, 0.55, 0.95], col2: [0.35, 0.05, 0.3], col3: [1.0, 0.55, 0.95], bg: [0.2, 0.03, 0.18], alt: 0.25, tilt: 0.75, drift: 1 },
-  { name: "Amber Bulb",    kind: 0, par: [6, 0, 1, 0],      jc: [0, 0, 0],          col1: [1.0, 0.72, 0.25], col2: [0.35, 0.08, 0.02], col3: [0.95, 0.2, 0.45], bg: [0.06, 0.02, 0.0], alt: 0.07, tilt: 0.7 },
-  { name: "Julia Coral",   kind: 0, par: [8, 1, 1, 0],      jc: [0.35, 0.45, -0.3], col1: [1.0, 0.55, 0.55], col2: [0.4, 0.05, 0.25], col3: [0.2, 0.85, 0.9], bg: [0.08, 0.0, 0.05], alt: 0.07, tilt: 0.75 },
-  { name: "Ice Box",       kind: 1, par: [-1.6, 0, 3.0, 0], jc: [0, 0, 0],          col1: [0.75, 0.95, 1.0], col2: [0.05, 0.25, 0.45], col3: [0.85, 0.4, 1.0], bg: [0.01, 0.05, 0.1], alt: 0.25, tilt: 0.75 },
-  { name: "Menger Halls",  kind: 2, par: [0, 0, 1.0, 0.6],  jc: [0, 0, 0],          col1: [0.92, 0.95, 1.0], col2: [0.15, 0.2, 0.5],  col3: [1.0, 0.75, 0.2], bg: [0.02, 0.03, 0.1], alt: 0.32, tilt: 0.75 },
-  { name: "Crystal Tetra", kind: 3, par: [0, 0, 1.1, 0.4],  jc: [0, 0, 0],          col1: [0.85, 0.7, 1.0],  col2: [0.3, 0.05, 0.55], col3: [0.2, 1.0, 0.7], bg: [0.05, 0.0, 0.1], alt: 0.18, tilt: 0.6 },
-  { name: "Lava Caves",    kind: 4, par: [1.3, 0, 1.9, 0],  jc: [0, 0, 0],          col1: [1.0, 0.5, 0.15],  col2: [0.5, 0.02, 0.0],  col3: [1.0, 0.9, 0.3], bg: [0.08, 0.01, 0.0], alt: 0.09, tilt: 0.75 },
-  { name: "Deep Teal",     kind: 0, par: [4, 0, 1, 0],      jc: [0, 0, 0],          col1: [0.3, 1.0, 0.85],  col2: [0.0, 0.2, 0.25],  col3: [0.95, 0.35, 0.8], bg: [0.0, 0.04, 0.05], alt: 0.07, tilt: 0.75 },
-  { name: "Toxic Box",     kind: 1, par: [2.5, 0, 6.0, 0.15], jc: [0, 0, 0],        col1: [0.85, 1.0, 0.2],  col2: [0.2, 0.0, 0.3],   col3: [1.0, 0.3, 0.6], bg: [0.03, 0.0, 0.06], alt: 0.25, tilt: 0.75 },
-  { name: "Ghost Sponge",  kind: 2, par: [0, 0, 1.0, 2.0],  jc: [0, 0, 0],          col1: [0.9, 0.85, 1.0],  col2: [0.45, 0.3, 0.6],  col3: [0.35, 0.85, 1.0], bg: [0.12, 0.1, 0.18], alt: 0.32, tilt: 0.75 },
-  { name: "Neon Julia",    kind: 0, par: [5, 1, 1, 0],      jc: [-0.4, 0.5, 0.35],  col1: [1.0, 0.35, 0.95], col2: [0.1, 0.2, 0.9],   col3: [1.0, 0.85, 0.2], bg: [0.03, 0.0, 0.08], alt: 0.07, tilt: 0.75 },
+  { name: "Violet Dive",    fold: [0.84331, 0.14597, 0.96987, -2.00918], extra: [0, 0, 0.35, 0.12], rot: [0, 0, 0], c: [1.62601, 0.18476, 0.14252],
+    near: [1.69154, 0.01288, 0.00993], view: [0.86, -0.0778, 0.5043], dist: 0.0438, key: [1, 0.9, 0.78], amb: [0.27, 0.15, 0.62], bg: [0.09, 0.05, 0.22], tint: [0.95, 0.72, 0.62] },
+  { name: "Stone Ridges",   fold: [0, 0.29123, 1.46525, 1.01607], extra: [1, 1.2, 0.35, 0.12], rot: [0.02768, 0.0622, 0.06132], c: [-0.44708, -0.01207, 0.05304],
+    near: [1.39121, 1.14801, 1.00061], view: [0.9643, -0.1021, 0.2444], dist: 0.0137, key: [0.95, 0.84, 0.82], amb: [0.2, 0.15, 0.42], bg: [0.07, 0.05, 0.17], tint: [0.75, 0.66, 0.8] },
+  { name: "Moon Rock",      fold: [0, 0.36699, 0.92693, 1.00536], extra: [2, 1.5, 0.35, 0.12], rot: [-0.08761, 0.00028, 0.00217], c: [0.41956, -0.18142, 0.49674],
+    near: [-1.13285, 0.36571, -0.42913], view: [-0.9866, 0.1634, -0.0013], dist: 0.0169, key: [0.9, 0.82, 0.76], amb: [0.2, 0.16, 0.34], bg: [0.08, 0.06, 0.15], tint: [0.7, 0.62, 0.62] },
+  { name: "Green Reef",     fold: [0, 0, 0, 1.09592], extra: [2, 1.5, 0.35, 0.12], rot: [-0.44097, 0.28835, -0.27377], c: [0.53761, 0.46838, 0.36245],
+    near: [-0.10732, -0.92836, -0.31202], view: [-0.2075, -0.3199, 0.9245], dist: 0.0109, key: [0.3, 1.25, 0.08], amb: [0.05, 0.3, 0.02], bg: [0.02, 0.05, 0.0], tint: [0.75, 0.9, 0.4] },
+  { name: "Colour Drift",   fold: [0, 0.18933, 0.98795, -0.94271], extra: [1, 1.2, 0.35, 0.12], rot: [-0.04392, 0.05179, 0.06721], c: [0.02299, -0.38049, 0.22557],
+    near: [1.17271, -0.77121, 0.26053], view: [0.9948, 0.1011, 0.0156], dist: 0.0143, key: [1.25, 0.42, 1.15], amb: [0.4, 0.05, 0.42], bg: [0.1, 0.01, 0.12], tint: [0.8, 0.75, 0.95], drift: 1 },
+  { name: "Red Strata",     fold: [0, 0.10634, 1.22226, -1.03465], extra: [1, 1.2, 0.35, 0.12], rot: [0, 0, 0], c: [0.12299, -0.02477, -0.41379],
+    near: [1.07463, 0.96662, 0.36058], view: [0.6569, 0.6098, 0.4435], dist: 0.0372, key: [1.5, 0.2, 0.05], amb: [0.42, 0.05, 0.02], bg: [0.08, 0.01, 0.0], tint: [1, 2.2, 0.8] },
+  { name: "Amber Temple",   fold: [0, 0.39631, 0.83399, 1.07024], extra: [1, 1.2, 0.35, 0.12], rot: [0.07569, -0.05537, -0.0689], c: [-0.49561, -0.27021, 0.33731],
+    near: [1.44766, 1.04959, 0.7536], view: [0.9146, -0.1516, 0.3748], dist: 0.0385, key: [1.3, 0.72, 0.2], amb: [0.4, 0.13, 0.03], bg: [0.09, 0.03, 0.0], tint: [0.85, 0.6, 0.6] },
+  { name: "Pink Citadel",   fold: [0, 0.07169, 1.10144, -1.21446], extra: [1, 1.2, 0.35, 0.12], rot: [0, 0, 0], c: [0.55297, 0.47767, 0.07174],
+    near: [1.38419, -0.02289, -0.48359], view: [0.6156, 0.5159, 0.5957], dist: 0.0437, key: [1.35, 0.36, 0.9], amb: [0.3, 0.05, 0.45], bg: [0.08, 0.01, 0.14], tint: [0.8, 0.8, 1.2] },
+  { name: "Teal Folds",     fold: [0, 0.05315, 1.17177, 1.16324], extra: [1, 1.2, 0.35, 0.12], rot: [0.0803, 0.04337, 0.14963], c: [-0.58554, -0.22995, -0.0964],
+    near: [1.3765, 1.20099, 0.89174], view: [0.3549, 0.6957, 0.6245], dist: 0.0128, key: [0.35, 1.1, 0.95], amb: [0.02, 0.22, 0.4], bg: [0.0, 0.05, 0.1], tint: [1.3, 0.85, 0.8] },
+  { name: "Gold Pyramid",   fold: [0, 0.10389, 1.17231, 1.00725], extra: [1, 1.2, 0.35, 0.12], rot: [0, 0, 0], c: [-0.39804, -0.24794, 0.2136],
+    near: [1.45971, 1.21675, 0.93288], view: [0.5602, 0.347, 0.7522], dist: 0.0138, key: [1.25, 0.95, 0.25], amb: [0.3, 0.12, 0.35], bg: [0.07, 0.02, 0.09], tint: [1, 0.6, 0.5] },
+  { name: "Ember Lace",     fold: [0, 0, 0, 0.81373], extra: [2, 1.5, 0.35, 0.12], rot: [0, 0, 0], c: [-0.07401, -0.45799, -0.08155],
+    near: [1.8296, 0.42469, -0.77518], view: [0.801, -0.3187, -0.5067], dist: 0.0147, key: [1.35, 0.5, 0.12], amb: [0.35, 0.04, 0.14], bg: [0.07, 0.01, 0.03], tint: [0.9, 1.4, 1] },
+  { name: "Ice Shell",      fold: [1.13687, 0.36786, 1.32364, -2.06824], extra: [0, 0, 0.35, 0.12], rot: [0.25364, -0.00029, 0.0198], c: [-1.68292, 0.00076, -0.53826],
+    near: [5.90179, 0.64877, -3.87611], view: [0.3966, -0.6751, -0.6221], dist: 0.0116, key: [0.72, 0.95, 1.15], amb: [0.05, 0.2, 0.55], bg: [0.01, 0.04, 0.14], tint: [0.9, 0.75, 1] },
+  { name: "Acid Weave",     fold: [0, 0.27916, 1.32582, 1.09309], extra: [1, 1.2, 0.35, 0.12], rot: [0.01342, 0.12548, 0.05606], c: [-0.22175, 0.26169, -0.11344],
+    near: [1.1369, -0.65414, 0.21801], view: [0.5614, -0.7775, 0.2833], dist: 0.0133, key: [0.95, 1.15, 0.15], amb: [0.32, 0.05, 0.5], bg: [0.07, 0.01, 0.12], tint: [0.5, 0.9, 0.8] },
+  { name: "Coral Scales",   fold: [0.85996, 0, 0, -0.93539], extra: [2, 1.5, 0.35, 0.12], rot: [-0.11307, 0.09793, 0.11254], c: [0.56436, 0.29901, -0.3478],
+    near: [3.62278, 2.62964, -3.22053], view: [0.9771, 0.2066, -0.0508], dist: 0.0128, key: [1.25, 0.5, 0.4], amb: [0.03, 0.26, 0.34], bg: [0.0, 0.06, 0.08], tint: [1, 1.4, 1.2] },
+  { name: "Sunken Relief",  fold: [0.73929, 0.28492, 1.03875, -1.85115], extra: [0, 0, 0.35, 0.12], rot: [0, 0, 0], c: [-1.03514, 1.18727, -0.10247],
+    near: [-0.13359, 1.52924, -0.01322], view: [-0.3363, 0.748, 0.5722], dist: 0.0312, key: [0.95, 0.9, 0.7], amb: [0.03, 0.3, 0.36], bg: [0.0, 0.06, 0.09], tint: [0.9, 0.7, 0.6] },
+  { name: "Rose Gears",     fold: [0, 0.36544, 1.00585, 1.04598], extra: [1, 1.2, 0.35, 0.12], rot: [0.43172, -0.05348, 0.30711], c: [-0.1754, -0.25946, 0.16763],
+    near: [1.44759, 0.86449, 0.63043], view: [0.5425, 0.5021, 0.6735], dist: 0.0377, key: [1.25, 0.6, 0.65], amb: [0.38, 0.05, 0.2], bg: [0.09, 0.01, 0.05], tint: [0.9, 0.7, 1.1] },
 ];
 let fracDeck = [];
 function nextFracScene(not) {
@@ -2278,10 +2303,53 @@ function drawMilk(elapsed) {
   const dim = 1 - voice.amt * 0.55;
   milkCanvas.style.filter = dim < 0.99 ? `brightness(${dim.toFixed(2)})` : "";
 }
-/* Fractal: rendered into a smaller buffer (raymarching is heavy) and scaled up. The buffer
-   size adapts to how fast frames come: slow frames shrink it, fast frames grow it back. */
-let fracFB = null, fracTex = null, fracW = 0, fracH = 0, fracScale = 0.5, fracSlow = 0;
-let fracTime = 0, fracKick = 0, fracBass = 0;
+/* Fractal: every dive is rendered small (raymarching is heavy), collected into a full-size picture
+   over the frames, and shown; during a change two dives run side by side. The render size adapts
+   to how fast frames come: slow frames shrink it, fast frames grow it back. */
+let fracScale = 0.5, fracSlow = 0, fracKick = 0, fracBass = 0, fracClock = 0, fracFrame = 0, fracRest = 0;
+let fracRW = 0, fracRH = 0, fracOW = 0, fracOH = 0, fracCur = null;
+const fracSlots = [];            // two dives: { id, t, buf: [two pictures], n, prev }
+const fracHalf = !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
+// ---- 3 x 3 matrices (row by row) and the fractal rule in JS, to find the points to dive into
+const m3v = (m, v) => [m[0]*v[0]+m[1]*v[1]+m[2]*v[2], m[3]*v[0]+m[4]*v[1]+m[5]*v[2], m[6]*v[0]+m[7]*v[1]+m[8]*v[2]];   // row-major
+const m3m = (a, b) => { const r = []; for (let i=0;i<3;i++) for (let j=0;j<3;j++) r.push(a[i*3]*b[j]+a[i*3+1]*b[3+j]+a[i*3+2]*b[6+j]); return r; };
+const mdet = m => m[0]*(m[4]*m[8]-m[5]*m[7])-m[1]*(m[3]*m[8]-m[5]*m[6])+m[2]*(m[3]*m[7]-m[4]*m[6]);
+function eulerRot([a,b,c]) { const C=Math.cos,S=Math.sin; return m3m([C(a),-S(a),0,S(a),C(a),0,0,0,1], m3m([C(b),0,S(b),0,1,0,-S(b),0,C(b)], [1,0,0,0,C(c),-S(c),0,S(c),C(c)])); }
+function axisRot(a, w) { const [x,y,z]=a, c=Math.cos(w), s=Math.sin(w), k=1-c; return [c+x*x*k,x*y*k-z*s,x*z*k+y*s, y*x*k+z*s,c+y*y*k,y*z*k-x*s, z*x*k-y*s,z*y*k+x*s,c+z*z*k]; }
+function fracStep(sc, z) {
+  const [L, m2, f2, S] = sc.fold; z = z.slice();
+  if (L > 0) z = z.map(v => Math.max(-L, Math.min(L, v)) * 2 - v);
+  if (f2 > 0) { const r2 = z[0]*z[0]+z[1]*z[1]+z[2]*z[2], k = f2 / Math.max(m2, Math.min(f2, r2)); z = z.map(v => v * k); }
+  z = m3v(sc.R, z).map((v, i) => v * S + sc.c[i]);
+  if (sc.extra[0] === 2) {
+    let [x,y,w] = z, h;
+    if (x+y<0) { h=x; x=-y; y=-h; } if (x+w<0) { h=x; x=-w; w=-h; } if (y+w<0) { h=y; y=-w; w=-h; }
+    z = [x*2-1, y*2-1, w*2-1];
+  } else if (sc.extra[0] === 1) {
+    z = z.map(Math.abs).sort((a,b) => b-a).map(v => v*3-2); if (z[2] < -1) z[2] += 2;
+  }
+  return z;
+}
+function fracJac(sc, z) { const h=1e-6, J=Array(9); for (let j=0;j<3;j++){ const a=z.slice(), b=z.slice(); a[j]+=h; b[j]-=h; const A=fracStep(sc,a), B=fracStep(sc,b); for (let i=0;i<3;i++) J[i*3+j]=(A[i]-B[i])/(2*h);} return J; }
+function solve3(M, b) { const d=mdet(M); if (Math.abs(d)<1e-9) return null; const c=k=>{const m=M.slice(); for(let i=0;i<3;i++) m[i*3+k]=b[i]; return mdet(m)/d;}; return [c(0),c(1),c(2)]; }
+function fracFix(sc, z) {
+  for (let i=0;i<40;i++) { const f=fracStep(sc,z), r=[f[0]-z[0],f[1]-z[1],f[2]-z[2]], e=Math.hypot(...r);
+    if (e<1e-12) return z;
+    const J=fracJac(sc,z); J[0]-=1;J[4]-=1;J[8]-=1; const s=solve3(J,r); if(!s) return null; z=z.map((v,k)=>v-s[k]); if(Math.hypot(...z)>20) return null; }
+  const f=fracStep(sc,z); return Math.hypot(f[0]-z[0],f[1]-z[1],f[2]-z[2])<1e-9 ? z : null;
+}
+// how the pattern repeats round the point: a scale and a turn (two steps if one step mirrors)
+function fracLoop(sc) {
+  let J=fracJac(sc, sc.p); if (mdet(J)<0) J=m3m(J,J);
+  const lam=Math.cbrt(mdet(J)), Q=J.map(v=>v/lam);
+  const w=Math.acos(Math.max(-1,Math.min(1,(Q[0]+Q[4]+Q[8]-1)/2)));
+  let ax=[Q[7]-Q[5],Q[2]-Q[6],Q[3]-Q[1]], n=Math.hypot(...ax);
+  if (n<1e-6) { if (w<1) ax=[0,0,1]; else { const d=[Q[0],Q[4],Q[8]].map(v=>Math.sqrt(Math.max(0,(v+1)/2))); const i=d.indexOf(Math.max(...d)); ax=[0,1,2].map(j=>j===i?d[i]:(Q[i*3+j]+Q[j*3+i])/(4*d[i])); } }
+  else ax=ax.map(v=>v/n);
+  return { lam, ax, w };
+}
+const unit = v => { const l=Math.hypot(...v); return v.map(x=>x/l); };
+const cross3 = (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 // turn a colour round the colour wheel by a (in turns), keeping its brightness
 function hueTurn(c, a) {
   const k = [0.57735, 0.57735, 0.57735], ang = a * Math.PI * 2, cs = Math.cos(ang), sn = Math.sin(ang);
@@ -2289,126 +2357,120 @@ function hueTurn(c, a) {
   const cr = [k[1] * c[2] - k[2] * c[1], k[2] * c[0] - k[0] * c[2], k[0] * c[1] - k[1] * c[0]];
   return c.map((v, i) => Math.max(0, v * cs + cr[i] * sn + k[i] * dot * (1 - cs)));
 }
-function fracBuffer() {
-  const w = Math.max(32, Math.round(innerWidth * fracScale)), h = Math.max(32, Math.round(innerHeight * fracScale));
-  if (fracFB && w === fracW && h === fracH) return;
-  if (fracFB) { gl.deleteTexture(fracTex); gl.deleteFramebuffer(fracFB); }
-  fracTex = makeTex(w, h, gl.CLAMP_TO_EDGE);
-  fracFB = gl.createFramebuffer();
-  gl.bindFramebuffer(gl.FRAMEBUFFER, fracFB);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fracTex, 0);
-  fracW = w; fracH = h;
+function fracTarget(w, h) {
+  const tex = gl.createTexture(), fb = gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  if (fracHalf) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return { tex, fb };
 }
-// The same distance estimators as the shader, in JS, so the camera can find the surface.
-function jsDE(p, sc) {
-  const [P, J, S, Wt] = sc.par, q = p.map(v => v * S);
-  const len = v => Math.hypot(v[0], v[1], v[2]);
-  let d;
-  if (sc.kind === 0) {
-    const n = P; let z = q.slice(), dr = 1, r = 0;
-    const c = J ? sc.jc : q;
-    for (let i = 0; i < 7; i++) {
-      r = len(z); if (r > 2) break;
-      const th = Math.acos(Math.max(-1, Math.min(1, z[2] / r))) * n, ph = Math.atan2(z[1], z[0]) * n;
-      dr = Math.pow(r, n - 1) * n * dr + 1;
-      const zr = Math.pow(r, n);
-      z = [zr * Math.sin(th) * Math.cos(ph) + c[0], zr * Math.sin(th) * Math.sin(ph) + c[1], zr * Math.cos(th) + c[2]];
-    }
-    d = 0.5 * Math.log(Math.max(r, 1e-6)) * r / dr;
-  } else if (sc.kind === 1) {
-    let z = q.slice(), dr = 1;
-    const ca = Math.cos(Wt), sa = Math.sin(Wt);
-    for (let i = 0; i < 10; i++) {
-      z = z.map(v => Math.max(-1, Math.min(1, v)) * 2 - v);
-      const r2 = z[0] * z[0] + z[1] * z[1] + z[2] * z[2];
-      if (r2 < 0.25) { z = z.map(v => v * 4); dr *= 4; } else if (r2 < 1) { z = z.map(v => v / r2); dr /= r2; }
-      z = [ca * z[0] - sa * z[1], sa * z[0] + ca * z[1], z[2]];
-      z = z.map((v, k) => v * P + q[k]); dr = dr * Math.abs(P) + 1;
-    }
-    d = len(z) / Math.abs(dr);
-  } else if (sc.kind === 4) {
-    let z = q.slice(), sc2 = 1;
-    for (let i = 0; i < 8; i++) {
-      z = z.map(v => -1 + 2 * ((((0.5 * v + 0.5) % 1) + 1) % 1));
-      const r2 = z[0] * z[0] + z[1] * z[1] + z[2] * z[2], k = P / r2;
-      z = z.map(v => v * k); sc2 *= k;
-    }
-    d = Math.max(0.25 * Math.abs(z[1]) / sc2, len(q) - 1.15 * S);
-  } else {
-    d = Math.max(...q.map(Math.abs)) - 1;                        // sponge / tetrahedron: their bounding box is close enough
+const fracDrop = b => { if (b) { gl.deleteTexture(b.tex); gl.deleteFramebuffer(b.fb); } };
+function fracBuffers() {
+  // the finished picture: the screen, but no more than about 2.2 million pixels
+  const k = Math.min(1, Math.sqrt(2.2e6 / (W * H))), ow = Math.round(W * k), oh = Math.round(H * k);
+  if (ow !== fracOW || oh !== fracOH) {
+    fracOW = ow; fracOH = oh;
+    for (const s of fracSlots) { s.buf.forEach(fracDrop); s.buf = [fracTarget(ow, oh), fracTarget(ow, oh)]; s.n = 0; }
   }
-  return d / S;
+  const w = Math.max(48, Math.round(ow * fracScale)), h = Math.max(48, Math.round(oh * fracScale));
+  if (fracCur && w === fracRW && h === fracRH) return;
+  fracDrop(fracCur); fracCur = fracTarget(w, h); fracRW = w; fracRH = h;
 }
-// Camera for one scene: it travels slowly round the fractal and, from far outside, looks
-// inward to find the surface below; it flies just above it (a little altitude per scene),
-// looking down and ahead at the tilt angle, so the surface fills the whole view.
-const fracAlt = {};
-function fracCam(sc, ft, seed, key, dt) {
-  const az = ft * 0.03 + seed, el = 0.5 * Math.sin(ft * 0.019 + seed * 1.7);
-  const rad = [Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)];
-  let t = 0, R = 2.2;
-  for (let i = 0; i < 90; i++) {                                // march in from outside
-    const d = jsDE(rad.map(v => v * (R - t)), sc);
-    if (d < 0.002) break;
-    t += d * 0.9; if (R - t < 0.05) break;
-  }
-  const surf = R - t;
-  const want = surf + sc.alt * (1 + 0.3 * Math.sin(ft * 0.07 + seed)) * (1 - fracKick * 0.25);
-  let cur = fracAlt[key] ?? want;
-  cur += (want - cur) * Math.min(1, dt * 1.2);                    // glide, don't jump with every bump
-  cur = Math.max(cur, surf + sc.alt * 0.4);                       // never dip into the surface
-  fracAlt[key] = cur;
-  const pos = rad.map(v => v * cur);
-  const tan = [-Math.sin(az), 0, Math.cos(az)];                   // the direction of travel
-  const tl = sc.tilt + 0.12 * Math.sin(ft * 0.04 + seed);
-  const dir = rad.map((v, i) => -v * Math.cos(tl) + tan[i] * Math.sin(tl));
-  return { pos, tgt: pos.map((v, i) => v + dir[i]) };
+function fracSetup(sc) {          // once per scene: the exact point, and how the pattern repeats round it
+  sc.R = eulerRot(sc.rot);
+  sc.p = fracFix(sc, sc.near) || sc.near;
+  sc.loop = fracLoop(sc);
+  const d = unit(sc.view), f = d.map(v => -v), r = unit(cross3(f, Math.abs(f[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
+  sc.eye = d; sc.axes = [r, cross3(r, f), f];
+}
+// The camera at loop position t: 1 further is one repeat of the pattern closer, and turned with it.
+function fracPose(sc, t) {
+  const D = sc.dist * Math.pow(sc.loop.lam, -t), Q = axisRot(sc.loop.ax, -sc.loop.w * t);
+  return { D, Q, cam: sc.axes.flatMap(a => m3v(Q, a)), pos: m3v(Q, sc.eye).map(v => v * D) };
+}
+function fracSlot(id, not) {      // the dive that already shows this scene, or a free one for it
+  let s = fracSlots.find(x => x.id === id);
+  if (s) return s;
+  if (fracSlots.length < 2) { s = { buf: [fracTarget(fracOW, fracOH), fracTarget(fracOW, fracOH)] }; fracSlots.push(s); }
+  else s = fracSlots.find(x => x !== not);
+  s.id = id; s.t = Math.random(); s.n = 0; s.prev = null;
+  return s;
+}
+const fracJit = (i, b) => { let f = 1, r = 0; for (i = i % 32 + 1; i > 0; i = Math.floor(i / b)) { f /= b; r += f * (i % b); } return r - 0.5; };
+function fracDive(s, dz) {        // draw one dive, dz further in (in e-folds)
+  const sc = FRAC_SCENES[s.id];
+  if (!sc.loop) fracSetup(sc);
+  const dt = dz / Math.log(sc.loop.lam);
+  s.t += dt;
+  let was = s.t - dt;
+  if (s.t >= 1) { s.t -= 1; was -= 1; }        // one repeat further: start over, unseen
+  const now = fracPose(sc, s.t), prev = fracPose(sc, was);
+  const jx = fracJit(fracFrame, 2), jy = fracJit(fracFrame, 3);
+  // the lamp stands to the side, sways slowly and swings a little with the bass
+  const sw = 0.55 + 0.35 * Math.sin(fracClock * 0.11 + s.id) + fracBass * 0.25;
+  const [r, u, f] = sc.axes, la = [Math.cos(sw), Math.sin(sw)];
+  const L = m3v(now.Q, unit([0, 1, 2].map(i => 0.94 * (r[i] * la[0] + u[i] * la[1]) - 0.36 * f[i])));
+  const hue = c => sc.drift ? hueTurn(c, fracClock * 0.012) : c;   // this palette wanders round the colour wheel
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fracCur.fb);
+  gl.viewport(0, 0, fracRW, fracRH);
+  gl.useProgram(fracProg.p);
+  let U = fracProg.u;
+  gl.uniform2f(U.uRes, fracRW, fracRH); gl.uniform2f(U.uJit, jx, jy);
+  gl.uniform1f(U.uKick, fracKick * (calm ? 0.3 : 0.8)); gl.uniform1f(U.uTreb, Math.min(1, Math.max(0, bands.trebRel - 1)));
+  gl.uniform4f(U.uFold, ...sc.fold); gl.uniform4f(U.uExtra, ...sc.extra);
+  gl.uniformMatrix3fv(U.uRot, true, sc.R); gl.uniform3f(U.uC, ...sc.c); gl.uniform3f(U.uFix, ...sc.p);
+  gl.uniformMatrix3fv(U.uCam, false, now.cam); gl.uniform3f(U.uPos, ...now.pos); gl.uniform1f(U.uDist, now.D);
+  gl.uniform3f(U.uLight, ...L);
+  gl.uniform3f(U.uKey, ...hue(sc.key)); gl.uniform3f(U.uAmb, ...hue(sc.amb)); gl.uniform3f(U.uBg, ...hue(sc.bg)); gl.uniform3f(U.uTint, ...sc.tint);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  // collect it into the full-size picture
+  gl.bindFramebuffer(gl.FRAMEBUFFER, s.buf[1].fb);
+  gl.viewport(0, 0, fracOW, fracOH);
+  gl.useProgram(fracAccProg.p);
+  U = fracAccProg.u;
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, s.buf[0].tex);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fracCur.tex);
+  gl.uniform1i(U.uCur, 0); gl.uniform1i(U.uHist, 1);
+  gl.uniform2f(U.uRes, fracRW, fracRH); gl.uniform2f(U.uJit, jx, jy); gl.uniform2f(U.uOut, fracOW, fracOH);
+  gl.uniformMatrix3fv(U.uCam, false, now.cam); gl.uniformMatrix3fv(U.uCamPrev, false, prev.cam);
+  gl.uniform3f(U.uPos, ...now.pos); gl.uniform3f(U.uPosPrev, ...prev.pos);
+  gl.uniform1f(U.uDist, now.D); gl.uniform1f(U.uReset, s.n++ ? 0 : 1);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  s.buf.reverse();
 }
 function drawFrac(dt, mixNow) {
   // adapt the resolution: frames slower than ~45 fps shrink it, fast ones let it grow
-  fracSlow += ((dt > 1 / 45 ? 1 : dt < 1 / 70 ? -1 : 0) - fracSlow) * 0.05;
-  if (fracSlow > 0.6 && fracScale > 0.22) { fracScale *= 0.9; fracSlow = 0; }
-  else if (fracSlow < -0.6 && fracScale < 0.75) { fracScale *= 1.06; fracSlow = 0; }
-  if (life < 0.01 && morph.mix >= 1 && fracFB) return;              // silence: the picture holds still
-  fracBuffer();
-  const now = performance.now();
-  const hasBeat = now - lastBeatAt < 3000;
+  fracSlow += ((dt > 1 / 45 ? 1 : dt < 1 / 55 ? -1 : 0) - fracSlow) * 0.05;
+  if (fracSlow > 0.6 && fracScale > 0.2) { fracScale = Math.max(0.2, fracScale * 0.88); fracSlow = 0; }
+  else if (fracSlow < -0.8 && fracScale < 0.8) { fracScale *= 1.05; fracSlow = 0; }
+  // silence: the dive holds still; a few more frames finish the detail, then nothing is drawn
+  fracRest = life < 0.01 && morph.mix >= 1 ? fracRest + 1 : 0;
+  if (fracRest > 40 && fracOW) return;
+  fracBuffers();
+  const hasBeat = performance.now() - lastBeatAt < 3000;
   const tempo = hasBeat ? 1 / Math.max(0.3, beatGap) : 1.2;
   fracKick = Math.max(fracKick * Math.pow(0.03, dt), bands.beat);
   fracBass += (Math.max(0, bands.bassRel - 0.9) - fracBass) * Math.min(1, dt * 3);
-  fracTime += dt * life * (0.5 + tempo * 0.35) * (1 + fracKick * 0.8) * (calm ? 0.4 : 1);
-  const A = FRAC_SCENES[fracScene(morph.from)], B = FRAC_SCENES[fracScene(morph.to)];
-  const m = mixNow;
-  const ia = fracScene(morph.from), ib = fracScene(morph.to);
-  const ca = fracCam(A, fracTime, ia * 2.1, ia, dt), cb = ia === ib ? ca : fracCam(B, fracTime, ib * 2.1, ib, dt);
-  const lerp3 = (x, y) => x.map((v, i) => v + (y[i] - v) * m);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, fracFB);
-  gl.viewport(0, 0, fracW, fracH);
-  gl.useProgram(fracProg.p);
-  const U = fracProg.u;
-  gl.uniform2f(U.uRes, fracW, fracH);
-  gl.uniform1f(U.uTime, fracTime);
-  gl.uniform1f(U.uMix, m >= 1 ? 1 : m);
-  gl.uniform1f(U.uKick, fracKick * (calm ? 0.4 : 1));
-  gl.uniform1f(U.uBass, fracBass * (calm ? 0.3 : 1));
-  gl.uniform1f(U.uTreb, Math.max(0, bands.trebRel - 1));
-  gl.uniform1f(U.uKindA, A.kind); gl.uniform1f(U.uKindB, B.kind);
-  gl.uniform4f(U.uParA, ...A.par); gl.uniform4f(U.uParB, ...B.par);
-  gl.uniform3f(U.uJcA, ...A.jc); gl.uniform3f(U.uJcB, ...B.jc);
-  gl.uniform3f(U.uCamPos, ...lerp3(ca.pos, cb.pos));
-  gl.uniform3f(U.uCamTgt, ...lerp3(ca.tgt, cb.tgt));
-  // scenes with "drift" slowly turn their whole palette round the colour wheel
-  const hue = (c, sc) => sc.drift ? hueTurn(c, fracTime * 0.02 * sc.drift) : c;
-  gl.uniform3f(U.uCol1, ...lerp3(hue(A.col1, A), hue(B.col1, B)));
-  gl.uniform3f(U.uCol2, ...lerp3(hue(A.col2, A), hue(B.col2, B)));
-  gl.uniform3f(U.uBg, ...lerp3(hue(A.bg, A), hue(B.bg, B)));
-  gl.uniform3f(U.uCol3, ...lerp3(hue(A.col3, A), hue(B.col3, B)));
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
-  // scale the small picture up to the screen, smoothly
-  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fracFB);
-  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-  gl.blitFramebuffer(0, 0, fracW, fracH, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+  fracClock += dt * life; fracFrame++;
+  const dz = dt * life * (0.07 + tempo * 0.05) * (1 + fracKick * 1.6) * (calm ? 0.4 : 1);
+  const ia = fracScene(morph.from), ib = fracScene(morph.to), m = ia === ib ? 1 : mixNow;
+  const b = fracSlot(ib, m < 1 ? fracSlots.find(x => x.id === ia) : null), a = m < 1 ? fracSlot(ia, b) : b;
+  fracDive(b, dz);
+  if (a !== b) fracDive(a, dz);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(fracShowProg.p);
+  const U = fracShowProg.u;
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, b.buf[0].tex);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, a.buf[0].tex);
+  gl.uniform1i(U.uA, 0); gl.uniform1i(U.uB, 1);
+  gl.uniform2f(U.uOut, fracOW, fracOH);
+  gl.uniform1f(U.uMix, a === b ? 0 : Math.max(0.0001, m));
+  gl.uniform1f(U.uKick, fracKick * (calm ? 0.3 : 1));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 function showStyle() {
   milkCanvas.hidden = style !== "milk";

@@ -5,6 +5,7 @@
 //   {"action":"remove", "id":1234567}
 //   {"action":"extra_add", "id":1234567, "url":"https://…"}  /  {"action":"extra_remove", "id":…, "url":…}  (own shop links)
 //   {"action":"order", "ids":[1234567, 7654321, ...]}       (your own order, from dragging)
+//   {"action":"add_query", "q":"Dior Sauvage EDT 100 ml", "target":89}   (a search alert: webshops searched daily)
 // Answers with the whole list, as list.php does.
 declare(strict_types=1);
 require __DIR__ . '/_tw.php';
@@ -45,6 +46,18 @@ $list = with_alerts(uid(), function (array $list) use ($in, &$report) {
                 $idx[$id] = count($items) - 1;
                 $report['added']++;
             }
+            break;
+        case 'add_query':
+            $q = trim(preg_replace('/\s+/u', ' ', (string)($in['q'] ?? '')));
+            if (mb_strlen($q) < 3 || mb_strlen($q) > 100) fail(400, 'Een zoekopdracht is 3 tot 100 tekens lang.');
+            if (!array_filter(explode(' ', fold($q)), fn($w) => strlen($w) >= 2)) fail(400, 'Gebruik woorden of cijfers in je zoekopdracht.');
+            foreach ($items as $a) if (is_query($a) && query_key((string)$a['q']) === query_key($q)) { $report['known']++; break 2; }
+            if (count(array_filter($items, 'is_query')) >= MAX_QUERIES) fail(400, 'Je kunt maximaal ' . MAX_QUERIES . ' zoekalerts hebben.');
+            if (count($items) >= MAX_ALERTS) fail(400, 'Je lijst is vol (' . MAX_ALERTS . ' producten).');
+            do { $nid = -random_int(1, 2_000_000_000); } while (isset($idx[$nid]));
+            $items[] = ['id' => $nid, 'kind' => 'query', 'q' => $q, 'name' => $q, 'target' => target_of($in['target'] ?? null), 'added' => time()];
+            $report['added']++;
+            $report['id'] = $nid;
             break;
         case 'target':
             $id = (int)($in['id'] ?? 0);

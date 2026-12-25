@@ -11,6 +11,19 @@ $alert = find_alert(uid(), $id);
 if (!$alert) fail(404, 'Dit product staat niet in je lijst.');
 
 $debug = ($_GET['debug'] ?? '') === '1';
+
+// A search alert: the webshops are searched once a day, or with &force=1 at most once an hour.
+if (is_query($alert)) {
+    $saved = read_json(query_file((string)$alert['q']));
+    $age = time() - (int)($saved['fetched'] ?? 0);
+    $due = $debug || $age > QUERY_EVERY || (($_GET['force'] ?? '') === '1' && $age > QUERY_FORCE_AFTER);
+    $data = $due ? refresh_query($alert, $debug) : $saved;
+    if ($due || ($_GET['force'] ?? '') === '1') refresh_extras($alert);
+    $out = view($alert, $data);
+    if ($debug) $out['debug'] = $data['debug'] ?? null;
+    echo json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | ($debug ? JSON_PRETTY_PRINT : 0));
+    exit;
+}
 $saved = read_json(cache_file($id));
 $age = time() - (int)($saved['fetched'] ?? 0);
 $due = $debug || $age > FRESH_FOR || (($_GET['force'] ?? '') === '1' && $age > FORCE_AFTER);

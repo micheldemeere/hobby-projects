@@ -164,6 +164,10 @@ body.is-dragging { user-select: none; -webkit-user-select: none; }
 .shops li:first-child .shop { font-weight: 600; }
 .shops .more { color: var(--muted); font-size: 13px; }
 .own-tag { font: 600 10px/1 var(--body); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); border: 1px solid currentColor; border-radius: 3px; padding: 2px 4px; vertical-align: 1px; }
+.watch { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 4px 0 8px; font-size: 13px; color: var(--muted); }
+.watch span { flex: 1 1 260px; }
+.shops .ttl { display: block; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.q-tag { font: 500 10.5px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 2px 5px; vertical-align: 2px; margin-left: 6px; white-space: nowrap; }
 .own-list { list-style: none; margin: 2px 0 0; padding: 8px 0 0; border-top: 1px dashed var(--line); display: grid; gap: 2px; font-size: 13px; color: var(--muted); }
 .own-list::before { content: "Andere winkels"; font: 500 11px/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
 .own-list li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -264,6 +268,15 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
       <div class="row"><button class="btn primary">Wijzig wachtwoord</button></div>
       <p class="note" id="pw-note" role="status"></p>
     </form>
+    <div id="gs-admin" hidden>
+      <h2>Google Shopping voor zoekalerts</h2>
+      <p class="note">Zoekalerts zoeken dan ook via Google Shopping, met prijzen van veel winkels tegelijk. Dat loopt via <a href="https://serpapi.com/" target="_blank" rel="noopener noreferrer">SerpApi ↗</a>: maak daar een gratis account (250 zoekopdrachten per maand) en plak de sleutel van serpapi.com/manage-api-key hieronder. Elke zoekalert gebruikt er één per dag, dus ongeveer 8 zoekalerts passen in het gratis tegoed.</p>
+      <form id="gs-form" class="login-form">
+        <label>SerpApi-sleutel <input id="gs-key" type="password" autocomplete="off" spellcheck="false" placeholder="leeg laten om te verwijderen"></label>
+        <div class="row"><button class="btn primary">Bewaar sleutel</button></div>
+        <p class="note" id="gs-note" role="status"></p>
+      </form>
+    </div>
   </section>
 
   <section class="search app" id="search" role="search" aria-label="Producten zoeken">
@@ -273,6 +286,10 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
       <button class="btn primary" id="search-go">Zoeken</button>
     </form>
     <p class="note" id="search-status" role="status" aria-live="polite"></p>
+    <div class="watch" id="watch" hidden>
+      <button class="btn small" type="button" id="watch-go">Volg bij webshops</button>
+      <span><span id="watch-where">Zoekt elke dag bij Douglas, Notino, ICI Paris XL, Parfumdreams en bol.com naar de laagste prijs.</span> Handig voor parfum en merkproducten die niet op Tweakers staan. Hoe preciezer je zoekt (bijv. "Dior Sauvage EDT 100 ml"), hoe beter.</span>
+    </div>
     <div class="tw-help" id="tw-help" hidden>
       <a class="btn primary" id="tw-go" href="https://tweakers.net/zoeken/" target="_blank" rel="noopener noreferrer">Zoek op Tweakers ↗</a>
       <p>Kies daar het product, kopieer de link uit de adresbalk en plak hem hier in het zoekveld. Of klik op de Tweakers-pagina op je bladwijzer <b>Naar Prijsalerts</b> (onder "Links plakken") om de gevonden producten in één keer over te nemen.</p>
@@ -504,7 +521,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     const top = all.slice(0, 3);
     const rest = it.count + it.own.length - top.length;
     const shops = top.length
-      ? `<ol class="shops" aria-label="Goedkoopste winkels">${top.map((s, i) => `<li><span class="rank">${i + 1}</span><span class="shop">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.shop)}</a>` : esc(s.shop)}${s.own ? ` <span class="own-tag">${s.official ? "officiële winkel" : "eigen link"}</span>` : ""}</span><span class="p num">${money(s.price)}</span></li>`).join("")}</ol>
+      ? `<ol class="shops" aria-label="Goedkoopste winkels">${top.map((s, i) => `<li><span class="rank">${i + 1}</span><span class="shop">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.shop)}</a>` : esc(s.shop)}${s.own ? ` <span class="own-tag">${s.official ? "officiële winkel" : "eigen link"}</span>` : ""}${s.title ? `<span class="ttl">${esc(s.title)}</span>` : ""}</span><span class="p num">${money(s.price)}</span></li>`).join("")}</ol>
          ${rest > 0 ? `<span class="shops more">en nog ${rest} andere ${rest === 1 ? "winkel" : "winkels"}</span>` : ""}`
       : loading ? `<ol class="shops"><li><span class="skel">Winkel wordt opgehaald</span></li></ol>` : "";
     // Your own shop links: price or what went wrong, and remove.
@@ -540,7 +557,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     return `<li class="card${deal ? " is-deal" : ""}" data-id="${it.id}" tabindex="0" aria-label="${esc(name)}" aria-roledescription="versleepbare kaart" aria-describedby="drag-hint">
       ${img}
       <div class="main">
-        <h3><a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a></h3>
+        <h3>${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>` : esc(name)}${it.kind === "query" ? `<span class="q-tag" title="Elke dag gezocht bij de webshops">zoekalert</span>` : ""}</h3>
         ${shops}
         ${it.error ? `<p class="err-box">${esc(it.error)}${it.tw != null ? " Je ziet de laatst bekende prijzen." : ""}</p>` : ""}
         ${ownList}
@@ -968,6 +985,9 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     const tw = "https://tweakers.net/zoeken/?keyword=" + encodeURIComponent(q);
     $("tw-go").href = $("tw-also").href = q.length >= 2 ? tw : "https://tweakers.net/pricewatch/";
     $("tw-go").textContent = `Zoek "${q}" op Tweakers ↗`;
+    const asText = q.length >= 3 && !/tweakers\.net|^\d{4,}$/.test(q);
+    $("watch").hidden = !asText;
+    if (asText) $("watch-go").textContent = `Volg "${q.length > 40 ? q.slice(0, 40) + "…" : q}" bij webshops`;
     if (q.length < 2) { $("results").hidden = true; $("tw-help").hidden = true; $("search-status").textContent = ""; lastQ = ""; return; }
     if (q === lastQ && !now) return;
     if (!now) { searchTimer = setTimeout(() => search(q, true), 450); return; }
@@ -1031,6 +1051,21 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     if (r && r.added) { $("search-status").className = "note ok"; $("search-status").textContent = `${p.name} staat nu in je lijst. Stel een doelprijs in op de kaart.`; }
   });
 
+  // A search alert: the webshops are searched for this text once a day.
+  $("watch-go").onclick = async () => {
+    const q = $("search-q").value.trim(), note = $("search-status");
+    $("watch-go").disabled = true;
+    try {
+      const data = await api("save.php", { action: "add_query", q });
+      items = data.items.map(norm);
+      render();
+      note.className = "note ok";
+      note.textContent = data.report.known ? `Je volgt "${q}" al.` : `"${q}" staat in je lijst. De webshops worden nu doorzocht; dat kan een halve minuut duren.`;
+      if (data.report.id) enqueue([data.report.id]);
+    } catch (e) { note.className = "note err"; note.textContent = e.message; }
+    $("watch-go").disabled = false;
+  };
+
   // ---------- account ----------
   let mode = "login";
   function setMode(m) {
@@ -1075,6 +1110,18 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
   };
   $("open-account").onclick = () => { const p = $("account"); p.hidden = !p.hidden; $("open-account").setAttribute("aria-expanded", String(!p.hidden)); };
 
+  function showSettings(st) {
+    $("gs-admin").hidden = !st.admin;
+    $("gs-note").className = "note" + (st.serpapi.set ? " ok" : "");
+    $("gs-note").textContent = st.serpapi.set ? `Ingesteld. Deze maand ${st.serpapi.used} van ${st.serpapi.limit} zoekopdrachten gebruikt.` : "Nog geen sleutel: zoekalerts zoeken alleen bij de vaste webshops.";
+    if (st.serpapi.set) $("watch-where").textContent = "Zoekt elke dag via Google Shopping en bij Douglas, Notino, ICI Paris XL, Parfumdreams en bol.com naar de laagste prijs.";
+  }
+  $("gs-form").onsubmit = async (e) => {
+    e.preventDefault();
+    try { showSettings(await api("settings.php", { action: "serpapi", key: $("gs-key").value })); $("gs-key").value = ""; }
+    catch (err) { $("gs-note").className = "note err"; $("gs-note").textContent = err.message; }
+  };
+
   function showLogin() {
     document.body.dataset.auth = "out";
     setMode(mode);
@@ -1087,6 +1134,7 @@ button.status:hover { border-color: var(--accent); color: var(--accent); }
     if (started) { load(); return; }
     started = true;
     api("telegram.php").then(showTg).catch(() => {});
+    api("settings.php").then(showSettings).catch(() => {});
     load().then(readImport);
     setTimeout(() => { if (!items.length) $("search-q").focus(); }, 600);
   }

@@ -880,6 +880,7 @@ function refresh_extras(array $alert): void {
 
 // An alert as the page shows it: your settings, the latest prices and the history.
 function view(array $alert, ?array $data = null): array {
+    if (is_query($alert)) return query_view($alert, $data);
     $id = (int)$alert['id'];
     $data ??= read_json(cache_file($id));
     $history = [];
@@ -907,3 +908,5 @@ function view(array $alert, ?array $data = null): array {
         'extra_stale' => (bool)array_filter($extra, fn($e) => $e['fetched'] < time() - FRESH_FOR),
     ];
 }
+
+require __DIR__ . '/_zoek.php';
